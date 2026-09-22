@@ -1,16 +1,16 @@
 {
   "name": "domino-ai",
-  "version": "0.1.1",
+  "version": "0.1.5",
   "description": "A WebAssembly build of the Domino AI engine",
   "license": "MIT",
   "type": "module",
-  "main": "./dist/index.mjs",
-  "module": "./dist/index.mjs",
+  "main": "./dist/engine.mjs",
+  "module": "./dist/engine.mjs",
   "types": "./index.d.ts",
   "exports": {
     ".": {
       "types": "./index.d.ts",
-      "import": "./dist/index.mjs"
+      "import": "./dist/engine.mjs"
     }
   },
   "files": [
@@ -18,7 +18,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "make wasm",
+    "build": "make wasm engine",
     "clean": "make clean-wasm",
     "prepack": "npm run build"
   },

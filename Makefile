@@ -14,6 +14,14 @@ WASM_ARTIFACTS = dist/index.mjs dist/index.wasm
 endif
 
 WASM_TARGET = dist/index.mjs
+ENGINE_TARGET = dist/engine.mjs
+BUNDLER = bun build
+
+ifeq ($(OS), Windows_NT)
+WASM_ARTIFACTS += dist\engine.mjs
+else
+WASM_ARTIFACTS += dist/engine.mjs
+endif
 
 NATIVE_CFLAGS = -c -Wall -O3
 NATIVE_LDFLAGS = -lm
@@ -26,19 +34,24 @@ WASM_SOURCES = $(SOURCES)
 NATIVE_OBJECTS = $(NATIVE_SOURCES:.c=.native.o)
 WASM_OBJECTS = $(WASM_SOURCES:.c=.wasm.o)
 
-.PHONY: all native wasm clean clean-native clean-wasm
+.PHONY: all native wasm engine clean clean-native clean-wasm
 
 all: native wasm
 
 native: $(NATIVE_EXECUTABLE)
 
-wasm: $(WASM_TARGET)
+wasm: $(WASM_TARGET) $(ENGINE_TARGET)
+
+engine: $(ENGINE_TARGET)
 
 $(NATIVE_EXECUTABLE): $(NATIVE_OBJECTS)
 	$(NATIVE_CC) $(NATIVE_OBJECTS) $(NATIVE_LDFLAGS) -o $@
 
 $(WASM_TARGET): $(WASM_OBJECTS) | dist
 	$(WASM_CC) $(WASM_OBJECTS) $(WASM_LDFLAGS) -o $@
+
+$(ENGINE_TARGET): index.ts $(WASM_TARGET)
+	$(BUNDLER) index.ts --outfile $@ --format esm --target browser
 
 dist:
 	mkdir dist
