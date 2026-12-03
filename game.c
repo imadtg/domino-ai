@@ -191,7 +191,9 @@ KEEPALIVE
 float pass_probability_from_num_moves(Game *g, int n){
     if(g->snake.head == NULL)
         return 0.0f;
-    return pass_probability(g, n - !!possible_possession(g->turn, &g->hands, g->snake.head->domino.right, g->snake.tail->domino.left));
+    int left = g->snake.tail->domino.left;
+    int right = g->snake.head->domino.right;
+    return pass_probability(g, n - (left != right && possible_possession(g->turn, &g->hands, right, left)));
 }
 
 float pass_probability(Game *g, int n){ // n is the number of distinct playable dominoes by the player
