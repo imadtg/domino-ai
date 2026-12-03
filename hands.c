@@ -412,7 +412,7 @@ void get_hand(Hands *hands, int player) { // reads the dominoes of one player, w
         printf("Give domino %d: ", i);
         do{
             scanf("%d %d", &left, &right);
-        }while(left < 0 || left >= PIPS || right < 0 || right > PIPS || mask[left][right]);
+        }while(left < 0 || left >= PIPS || right < 0 || right >= PIPS || mask[left][right]);
         mask[left][right] = 1;
         mask[right][left] = 1;
     }
