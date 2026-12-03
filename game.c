@@ -7,12 +7,12 @@
 #define KEEPALIVE
 #endif
 
-unsigned long long FACTORIAL[DCOUNT];
+double FACTORIAL[DCOUNT + 1];
 
 KEEPALIVE
 void init_fact(){
-    FACTORIAL[0] = 1;
-    for(int i = 1; i < DCOUNT; i++){
+    FACTORIAL[0] = 1.0;
+    for(int i = 1; i <= DCOUNT; i++){
         FACTORIAL[i] = FACTORIAL[i-1] * i;
     }
 }
@@ -201,7 +201,7 @@ float pass_probability(Game *g, int n){ // n is the number of distinct playable 
     int m = g->hands.liquid_groups[g->turn].size - n; // number of unknown dominoes that are not playable
     if(k > m)
         return 0.0f;
-    return  ((float) FACTORIAL[m] / FACTORIAL[m-k]) * ((float) FACTORIAL[m + n - k] / FACTORIAL[m + n]);
+    return (float) ((FACTORIAL[m] / FACTORIAL[m-k]) * (FACTORIAL[m + n - k] / FACTORIAL[m + n]));
 }
 
 
