@@ -16,7 +16,7 @@ typedef struct Game {
 
 // Factorial function, to be used in pass_probability function
 void init_fact();
-extern unsigned long long FACTORIAL[DCOUNT];
+extern double FACTORIAL[DCOUNT + 1];
 
 // Game initialization
 void init_game(Game *g);
