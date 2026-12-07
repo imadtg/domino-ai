@@ -49,46 +49,14 @@ float calc_weight(int player, Hands *hands){
     return calc_solid_weight(player, hands) + calc_true_liquid_weight(player, hands);
 }
 
-void increment_solid_player(int player, Hands *hands, int i, int j){
+void increment_solid(int player, Hands *hands, int i, int j){
     hands->solid_groups[player].size++;
     hands->solid_groups[player].weight += i + j;
 }
 
-void decrement_solid_player(int player, Hands *hands, int i, int j){
+void decrement_solid(int player, Hands *hands, int i, int j){
     hands->solid_groups[player].size--;
     hands->solid_groups[player].weight -= i + j;
-}
-
-void increment_solid_boneyard(Hands *hands, int i, int j){
-    hands->boneyard_groups_grouped_by_pip[i].size++;
-    hands->boneyard_groups_grouped_by_pip[j].size += (i != j);
-    hands->solid_groups[NP].size++;
-    hands->boneyard_groups_grouped_by_pip[i].weight += i + j;
-    hands->boneyard_groups_grouped_by_pip[j].weight += (i != j) * (i + j);
-    hands->solid_groups[NP].weight += i + j;
-}
-
-void decrement_solid_boneyard(Hands *hands, int i, int j){
-    hands->boneyard_groups_grouped_by_pip[i].size--;
-    hands->boneyard_groups_grouped_by_pip[j].size -= (i != j);
-    hands->solid_groups[NP].size--;
-    hands->boneyard_groups_grouped_by_pip[i].weight -= i + j;
-    hands->boneyard_groups_grouped_by_pip[j].weight -= (i != j) * (i + j);
-    hands->solid_groups[NP].weight -= i + j;
-}
-
-void increment_solid(int player, Hands *hands, int i, int j){
-    if(player == NP)
-        increment_solid_boneyard(hands, i, j);
-    else
-        increment_solid_player(player, hands, i, j);
-}
-
-void decrement_solid(int player, Hands *hands, int i, int j){
-    if(player == NP)
-        decrement_solid_boneyard(hands, i, j);
-    else
-        decrement_solid_player(player, hands, i, j);
 }
 
 void increment_liquid(int player, Hands *hands, int i, int j){
@@ -106,38 +74,14 @@ void decrement_liquid(int player, Hands *hands, int i, int j){
     hands->liquid_groups[player].weight -= i + j;
 }
 
-void convert_to_liquid_player(int player, Hands *hands, int i, int j){
-    decrement_solid_player(player, hands, i, j);
-    increment_liquid(player, hands, i, j);
-}
-
-void convert_to_solid_player(int player, Hands *hands, int i, int j){
-    decrement_liquid(player, hands, i, j);
-    increment_solid_player(player, hands, i, j);
-}
-
-void convert_to_solid_boneyard(Hands *hands, int i, int j){
-    decrement_liquid(NP, hands, i, j);
-    increment_solid_boneyard(hands, i, j);
-}
-
-void convert_to_liquid_boneyard(Hands *hands, int i, int j){
-    decrement_solid_boneyard(hands, i, j);
-    increment_liquid(NP, hands, i, j);
-}
-
 void convert_to_solid(int player, Hands *hands, int i, int j){
-    if(player == NP)
-        convert_to_solid_boneyard(hands, i, j);
-    else
-        convert_to_solid_player(player, hands, i, j);
+    decrement_liquid(player, hands, i, j);
+    increment_solid(player, hands, i, j);
 }
 
 void convert_to_liquid(int player, Hands *hands, int i, int j){
-    if(player == NP)
-        convert_to_liquid_boneyard(hands, i, j);
-    else
-        convert_to_liquid_player(player, hands, i, j);
+    decrement_solid(player, hands, i, j);
+    increment_liquid(player, hands, i, j);
 }
 
 void set_ownership(int value, Hands *hands, int i, int j){
@@ -205,14 +149,14 @@ int boneyard_is_pickable(Hands *hands){
 // perfect boneyard picks
 void set_sole_owner_pick(int player, Hands *hands, int i, int j){ // needs not be optimized
     if(certain(hands, i, j)){
-        decrement_solid_boneyard(hands, i, j);
+        decrement_solid(NP, hands, i, j);
     } else {
         for(int p = 0; p <= NP; p++){
             if(possible_possession(p, hands, i, j))
                 decrement_liquid(p, hands, i, j);
         }
     }
-    increment_solid_player(player, hands, i, j);
+    increment_solid(player, hands, i, j);
     set_ownership((1 << player), hands, i, j);
 }
 
@@ -240,7 +184,7 @@ void absent_piece(int player, Hands *hands, int i, int j){ // piece is not in th
 
 // game start, sets the piece to be owned by the player
 void set_sole_owner_start(int player, Hands *hands, int i, int j){ // unused
-    increment_solid_player(player, hands, i, j);
+    increment_solid(player, hands, i, j);
     set_ownership((1 << player), hands, i, j);
 }
 
@@ -267,7 +211,7 @@ void set_possible_owner_pick(int player, Hands *hands, int i, int j){ // imperfe
     if(possible_possession(player, hands, i, j))
         return;
     if(certain(hands, i, j))
-        convert_to_liquid_boneyard(hands, i, j);
+        convert_to_liquid(NP, hands, i, j);
     increment_liquid(player, hands, i, j);
     or_ownership((1 << player), hands, i, j);
 }
@@ -278,7 +222,7 @@ void clear_owner_pass(int player, Hands *hands, int i, int j){ // passes, (works
 
 void clear_owner_play(int player, Hands *hands, int i, int j){ // plays, (can't be used to erase a piece because it assumes the player has it in a liquid group or a solid group).
     if(certain(hands, i, j)){
-        decrement_solid_player(player, hands, i, j);
+        decrement_solid(player, hands, i, j);
     } else {
         for(int p = 0; p <= NP; p++){
             if(possible_possession(p, hands, i, j))
