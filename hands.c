@@ -181,7 +181,7 @@ int sole_owner(Hands *hands, int i, int j){
 
 KEEPALIVE
 int hand_is_solid(int player, Hands *hands){
-    return hands->solid_groups[player].size == hands->hand_sizes[player];
+    return hands->liquid_groups[player].size == 0;
 }
 
 KEEPALIVE
@@ -309,8 +309,6 @@ void collapse_hand_evaporate(int player, Hands *hands){
 
 void cascade_collapse(int player, Hands *hands){
     if(!collapse_hand(player, hands)) return;
-    int y = 2;
-    int x = *(int *)((hands->liquid_groups[0].size >= 0) * (unsigned long long) &y);
     for(int p = 0; p <= NP; p++){
         if(p != player)
             cascade_collapse(p, hands);
