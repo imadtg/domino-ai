@@ -75,7 +75,7 @@ float pick_loss_evaluation(Game *g){ // the loss of the player who's turn it is 
     n -= (left != right) && sole_possession(NP, &g->hands, left, right); // substract the duplicate domino that's both in the left and right group if they are different and is in the boneyard.
     int wn = (g->hands.boneyard_groups_grouped_by_pip[left].weight + g->hands.boneyard_groups_grouped_by_pip[right].weight); // their weight
     wn >>= (left == right); // same logic as above
-    wn -= (left != right) && sole_possession(NP, &g->hands, left, right) * (left + right); // same logic as above
+    wn -= ((left != right) && sole_possession(NP, &g->hands, left, right)) * (left + right); // same logic as above
     return heuristic_evaluation(g) + (1 - 2 * g->turn) * (weight(&g->hands, NP) - wn) / (n + 1);
 }
 
