@@ -67,16 +67,50 @@ float heuristic_evaluation(Game *g){
     return weight(&g->hands, 0) - weight(&g->hands, 1);
 }
 
-float pick_loss_evaluation(Game *g){ // the loss of the player who's turn it is if he starts picking from the bonyard.
+float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from the boneyard until hitting a playable tile
     int left = g->snake.tail->domino.left;
     int right = g->snake.head->domino.right;
-    int n = (g->hands.boneyard_groups_grouped_by_pip[left].size + g->hands.boneyard_groups_grouped_by_pip[right].size); // number of dominoes that can be played in the boneyard
-    n >>= (left == right); // divide by two if the snake ends are identical to remove duplicates
-    n -= (left != right) && sole_possession(NP, &g->hands, left, right); // substract the duplicate domino that's both in the left and right group if they are different and is in the boneyard.
-    int wn = (g->hands.boneyard_groups_grouped_by_pip[left].weight + g->hands.boneyard_groups_grouped_by_pip[right].weight); // their weight
-    wn >>= (left == right); // same logic as above
-    wn -= (left != right) && sole_possession(NP, &g->hands, left, right) * (left + right); // same logic as above
-    return heuristic_evaluation(g) + (1 - 2 * g->turn) * (weight(&g->hands, NP) - wn) / (n + 1);
+
+    int n_solid = 0, w_solid = 0;   // count and pip weight of solid playable boneyard dominoes
+    int n_liquid = 0, w_liquid = 0; // count and pip weight of liquid playable boneyard dominoes
+
+    for(int pip = 0; pip < PIPS; pip++){ // scan tiles matching the left end
+        if(sole_possession(NP, &g->hands, left, pip)){
+            n_solid++;
+            w_solid += left + pip;
+        } else if(possible_possession(NP, &g->hands, left, pip)){
+            n_liquid++;
+            w_liquid += left + pip;
+        }
+    }
+    if(left != right){ // scan tiles matching the right end
+        for(int pip = 0; pip < PIPS; pip++){
+            if(pip == left)
+                continue; // [left|right] was already counted in the left-end loop
+            if(sole_possession(NP, &g->hands, right, pip)){
+                n_solid++;
+                w_solid += right + pip;
+            } else if(possible_possession(NP, &g->hands, right, pip)){
+                n_liquid++;
+                w_liquid += right + pip;
+            }
+        }
+    }
+
+    float n_playable = n_solid;
+    float w_playable = w_solid;
+    int possible_liquid = g->hands.liquid_groups[NP].size; // dominoes that could be in the boneyard
+    int actual_liquid = g->hands.hand_sizes[NP] - g->hands.solid_groups[NP].size; // how many of them are actually in the boneyard
+    if(possible_liquid > 0 && actual_liquid > 0){
+        float prob = (float) actual_liquid / possible_liquid; // probability a particular liquid domino is in the boneyard
+        n_playable += n_liquid * prob;
+        w_playable += w_liquid * prob;
+    }
+
+    // negative hypergeometric: (U / (n_playable + 1)) * (unplayable_weight / U) -> U cancels
+    float pick_loss = (weight(&g->hands, NP) - w_playable) / (n_playable + 1.0f);
+    int sign = (g->turn == 0) ? 1 : -1;
+    return heuristic_evaluation(g) + sign * pick_loss;
 }
 
 void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int skip, int *nodes, float (*ai_function)(Game *, int, int, int *)){

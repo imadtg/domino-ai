@@ -7,12 +7,12 @@
 #define KEEPALIVE
 #endif
 
-unsigned long long FACTORIAL[DCOUNT];
+double FACTORIAL[DCOUNT + 1];
 
 KEEPALIVE
 void init_fact(){
-    FACTORIAL[0] = 1;
-    for(int i = 1; i < DCOUNT; i++){
+    FACTORIAL[0] = 1.0;
+    for(int i = 1; i <= DCOUNT; i++){
         FACTORIAL[i] = FACTORIAL[i-1] * i;
     }
 }
@@ -191,7 +191,9 @@ KEEPALIVE
 float pass_probability_from_num_moves(Game *g, int n){
     if(g->snake.head == NULL)
         return 0.0f;
-    return pass_probability(g, n - !!possible_possession(g->turn, &g->hands, g->snake.head->domino.right, g->snake.tail->domino.left));
+    int left = g->snake.tail->domino.left;
+    int right = g->snake.head->domino.right;
+    return pass_probability(g, n - (left != right && possible_possession(g->turn, &g->hands, right, left)));
 }
 
 float pass_probability(Game *g, int n){ // n is the number of distinct playable dominoes by the player
@@ -201,7 +203,7 @@ float pass_probability(Game *g, int n){ // n is the number of distinct playable 
     int m = g->hands.liquid_groups[g->turn].size - n; // number of unknown dominoes that are not playable
     if(k > m)
         return 0.0f;
-    return  ((float) FACTORIAL[m] / FACTORIAL[m-k]) * ((float) FACTORIAL[m + n - k] / FACTORIAL[m + n]);
+    return (float) ((FACTORIAL[m] / FACTORIAL[m-k]) * (FACTORIAL[m + n - k] / FACTORIAL[m + n]));
 }
 
 
