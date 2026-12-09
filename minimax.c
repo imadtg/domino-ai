@@ -131,9 +131,9 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                     int nperf = 0;
                     if(hand_is_solid(NP, &g->hands) && g->hands.hand_sizes[NP] == 1)
                         get_perfect_picking_moves(g, picking_moves, &nperf);
-                    if(nperf == 1){ // deterministic 1-tile pick has branching factor 1, so search it directly
+                    if(nperf == 1){
                         perfect_pick(g, picking_moves[0]);
-                        *pass_score = ai_function(g, depth, skip, nodes); // forced pick doesn't consume a ply (matches pick_all_of_boneyard)
+                        *pass_score = ai_function(g, depth, skip, nodes);
                         undo_perfect_pick(g, anchor);
                     } else {
                         *pass_score = pick_loss_evaluation(g);
