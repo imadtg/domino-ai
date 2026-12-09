@@ -127,7 +127,17 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
             } else {
                 absence_event(g);
                 if(skip){ // to reduce the branching factor, we can estimate the score by the average weight difference after picking from the boneyard
-                    *pass_score = pick_loss_evaluation(g);
+                    Move picking_moves[DCOUNT];
+                    int nperf = 0;
+                    if(hand_is_solid(NP, &g->hands) && g->hands.hand_sizes[NP] == 1)
+                        get_perfect_picking_moves(g, picking_moves, &nperf);
+                    if(nperf == 1){
+                        perfect_pick(g, picking_moves[0]);
+                        *pass_score = ai_function(g, depth, skip, nodes);
+                        undo_perfect_pick(g, anchor);
+                    } else {
+                        *pass_score = pick_loss_evaluation(g);
+                    }
                 } else {
                     if(hand_is_solid(NP, &g->hands) || hand_is_solid(g->turn, &g->hands)){ // do not introduce uncertainty by doing imperfect picks if either boneyard or hand is known.
                         Move perfect_picking_moves[g->hands.liquid_groups[NP].size + g->hands.solid_groups[NP].size];
