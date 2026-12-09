@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.1
+
+      - uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 6.0.2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.11.1
+
+      - name: Build native binary (O3 + LTO)
+        run: make native
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build production and dev WASM bundles
+        run: npm run build
+
+      - name: Verify packaged artifacts and public exports
+        run: |
+          test -s dist/index.mjs
+          test -s dist/index.wasm
+          test -s dist/dev/index.mjs
+          test -s dist/dev/index.wasm
+          ls -lh dist/index.* dist/dev/index.*
+          node -e '
+            const fs = require("fs");
+            const dts = fs.readFileSync("index.d.ts", "utf8");
+            const expected = [...dts.matchAll(/^\s*(_[a-zA-Z0-9_]+)\s*\(/gm)].map(m => m[1]);
+            if (expected.length === 0) throw new Error("No exports parsed from index.d.ts");
+            for (const file of ["dist/index.mjs", "dist/dev/index.mjs"]) {
+              const js = fs.readFileSync(file, "utf8");
+              const missing = expected.filter(sym => !js.includes(sym));
+              if (missing.length) throw new Error(`${file} missing exports: ${missing.join(", ")}`);
+              console.log(`${file}: verified all ${expected.length} typed exports`);
+            }
+          '
+          npm pack --dry-run
