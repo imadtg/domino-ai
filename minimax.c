@@ -139,20 +139,20 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         *pass_score = pick_loss_evaluation(g);
                     }
                 } else {
+                    Hands post_absence = g->hands;
                     if(hand_is_solid(BONEYARD, &g->hands) || g->turn == SELF){ // do not introduce uncertainty by doing imperfect picks if either boneyard is known or it is our turn.
                         Move perfect_picking_moves[g->hands.liquid_groups[BONEYARD].size + g->hands.solid_groups[BONEYARD].size];
                         int nperf;
                         get_perfect_picking_moves(g, perfect_picking_moves, &nperf);
                         *pass_score = 0;
-                        if(nperf == 0){
-                            printf("no perfect move\n");
+                        if(nperf > 0){
+                            for(int i = 0; i < nperf; i++){
+                                perfect_pick(g, perfect_picking_moves[i]);
+                                *pass_score += ai_function(g, depth - 1, skip, nodes);
+                                undo_perfect_pick(g, &post_absence);
+                            }
+                            *pass_score /= nperf;
                         }
-                        for(int i = 0; i < nperf; i++){
-                            perfect_pick(g, perfect_picking_moves[i]);
-                            *pass_score += ai_function(g, depth - 1, skip, nodes);
-                            undo_perfect_pick(g, anchor);
-                        }
-                        *pass_score /= nperf;
                     } else { // TODO: explore imperfect picks of all sizes followed by all playable perfect picks.
                         Move playable_perfect_picking_moves[MAX_NUM_PLY_MOVE];
                         int nplayperf;
@@ -162,20 +162,21 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         //print_picking_moves(playable_perfect_picking_moves, nplayperf);
                         //printf("Probability of picking unplayable move : %f", unplayable_prob);
                         float pick_playable_score = 0, pick_unplayable_score = 0;
-                        for(int i = 0; i < nplayperf; i++){
-                            perfect_pick(g, playable_perfect_picking_moves[i]);
-                            pick_playable_score += ai_function(g, depth - 1, skip, nodes);
-                            undo_perfect_pick(g, anchor);
+                        if(nplayperf > 0){
+                            for(int i = 0; i < nplayperf; i++){
+                                perfect_pick(g, playable_perfect_picking_moves[i]);
+                                pick_playable_score += ai_function(g, depth - 1, skip, nodes);
+                                undo_perfect_pick(g, &post_absence);
+                            }
+                            pick_playable_score /= nplayperf;
                         }
-                        if(!nplayperf) printf("uh oh");
-                        pick_playable_score /= nplayperf;
                         if(unplayable_prob != 0){
                             Move pick_unplayable;
                             pick_unplayable.type = IMPERFECT_PICK;
                             pick_unplayable.imperfect_pick.count = 1;
                             imperfect_pick(g, pick_unplayable);
                             pick_unplayable_score = ai_function(g, depth - 1 ,skip, nodes);
-                            undo_imperfect_pick(g, anchor);
+                            undo_imperfect_pick(g, &post_absence);
                         }
                         *pass_score = unplayable_prob * pick_unplayable_score + (1 - unplayable_prob) * pick_playable_score;
                     }
