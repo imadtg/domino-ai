@@ -22,7 +22,7 @@ int get_pips(){
 
 KEEPALIVE
 int get_current_player(){
-    return CURRENT_PLAYER;
+    return SELF;
 }
 
 KEEPALIVE

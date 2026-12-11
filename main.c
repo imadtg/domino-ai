@@ -9,7 +9,7 @@ void start(){
     Game *g = malloc(sizeof(Game));
     init_game(g);
     get_hand_sizes(&g->hands);
-    get_hand(&g->hands, CURRENT_PLAYER);
+    get_hand(&g->hands, SELF);
     printf("Game starts with turn : ");
     fflush(stdout);
     scanf("%d", &g->turn);
@@ -34,7 +34,7 @@ void start(){
         if(cant_pass) printf("cant pass\n");
         if(n == 0){
             if(boneyard_is_pickable(&g->hands)){
-                if(is_passing(g, BONEYARD) && (hand_is_solid(BONEYARD, &g->hands) || g->turn != CURRENT_PLAYER)){
+                if(is_passing(g, BONEYARD) && (hand_is_solid(BONEYARD, &g->hands) || g->turn != SELF)){
                     Move pick_all_of_boneyard;
                     pick_all_of_boneyard.type = IMPERFECT_PICK;
                     pick_all_of_boneyard.imperfect_pick.count = g->hands.hand_sizes[BONEYARD];
