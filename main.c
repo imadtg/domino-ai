@@ -9,7 +9,7 @@ void start(){
     Game *g = malloc(sizeof(Game));
     init_game(g);
     get_hand_sizes(&g->hands);
-    get_hand(&g->hands, 1);
+    get_hand(&g->hands, SELF);
     printf("Game starts with turn : ");
     fflush(stdout);
     scanf("%d", &g->turn);
@@ -34,18 +34,16 @@ void start(){
         if(cant_pass) printf("cant pass\n");
         if(n == 0){
             if(boneyard_is_pickable(&g->hands)){
-                if(hand_is_solid(NP, &g->hands) || hand_is_liquid(g->turn, &g->hands)){
-                    if(is_passing(g, NP)){
-                        Move pick_all_of_boneyard;
-                        pick_all_of_boneyard.type = IMPERFECT_PICK;
-                        pick_all_of_boneyard.imperfect_pick.count = g->hands.hand_sizes[NP];
-                        imperfect_pick(g, pick_all_of_boneyard);
-                        continue;
-                    }
-                    else if(g->hands.hand_sizes[NP] == 1){
-                        perfect_pick(g, picking_moves[0]);
-                        continue;
-                    }
+                if(is_passing(g, BONEYARD) && (hand_is_solid(BONEYARD, &g->hands) || g->turn != SELF)){
+                    Move pick_all_of_boneyard;
+                    pick_all_of_boneyard.type = IMPERFECT_PICK;
+                    pick_all_of_boneyard.imperfect_pick.count = g->hands.hand_sizes[BONEYARD];
+                    imperfect_pick(g, pick_all_of_boneyard);
+                    continue;
+                }
+                else if(hand_is_solid(BONEYARD, &g->hands) && g->hands.hand_sizes[BONEYARD] == 1 && npck == 1){
+                    perfect_pick(g, picking_moves[0]);
+                    continue;
                 }
             } else {
                 pass(g);
@@ -79,7 +77,7 @@ void start(){
                 break;
             }
             scanf("%d %d", &move.perfect_pick.left, &move.perfect_pick.right);
-            if(possible_possession(NP, &g->hands, move.perfect_pick.left, move.perfect_pick.right))
+            if(possible_possession(BONEYARD, &g->hands, move.perfect_pick.left, move.perfect_pick.right))
                 perfect_pick(g, move);
             else
                 printf("invalid move\n");
@@ -91,7 +89,7 @@ void start(){
                 break;
             }
             scanf("%d", &move.imperfect_pick.count);
-            if(move.imperfect_pick.count > 0 && move.imperfect_pick.count <= g->hands.hand_sizes[NP])
+            if(move.imperfect_pick.count > 0 && move.imperfect_pick.count <= g->hands.hand_sizes[BONEYARD])
                 imperfect_pick(g, move);
             else
                 printf("invalid move\n");

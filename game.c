@@ -7,12 +7,12 @@
 #define KEEPALIVE
 #endif
 
-unsigned long long FACTORIAL[DCOUNT];
+double FACTORIAL[DCOUNT + 1];
 
 KEEPALIVE
 void init_fact(){
-    FACTORIAL[0] = 1;
-    for(int i = 1; i < DCOUNT; i++){
+    FACTORIAL[0] = 1.0;
+    for(int i = 1; i <= DCOUNT; i++){
         FACTORIAL[i] = FACTORIAL[i-1] * i;
     }
 }
@@ -128,11 +128,11 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
 KEEPALIVE
 void get_perfect_picking_moves(Game *g, Move moves[], int *n){
     *n = 0;
-    if(g->hands.hand_sizes[NP] == 0)
+    if(g->hands.hand_sizes[BONEYARD] == 0)
         return;
     for(int i = 0; i < PIPS; i++){
         for(int j = 0; j <= i; j++){
-            if(possible_possession(NP, &g->hands, i, j)){
+            if(possible_possession(BONEYARD, &g->hands, i, j)){
                 moves[*n].perfect_pick.left = i;
                 moves[*n].perfect_pick.right = j;
                 moves[*n].type = PERFECT_PICK;
@@ -151,11 +151,11 @@ void deb(Game *g){
 KEEPALIVE
 void get_playable_perfect_picking_moves(Game *g, Move moves[], int *n){
     *n = 0;
-    if(g->hands.hand_sizes[NP] == 0)
+    if(g->hands.hand_sizes[BONEYARD] == 0)
         return;
     for(int i = 0; i < PIPS; i++){
         for(int j = 0; j <= i; j++){
-            if(possible_possession(NP, &g->hands, i, j) && playable_domino(&g->snake, i, j)){
+            if(possible_possession(BONEYARD, &g->hands, i, j) && playable_domino(&g->snake, i, j)){
                 moves[*n].perfect_pick.left = i;
                 moves[*n].perfect_pick.right = j;
                 moves[*n].type = PERFECT_PICK;
@@ -174,16 +174,16 @@ float pick_unplayable_domino_probability_from_moves(Game *g, Move play_perf[], i
         else
             nplayliquid++;
     }
-    return pick_unplayable_domino_probability(g, g->hands.solid_groups[NP].size - nplaysolid, g->hands.liquid_groups[NP].size - nplayliquid);
+    return pick_unplayable_domino_probability(g, g->hands.solid_groups[BONEYARD].size - nplaysolid, g->hands.liquid_groups[BONEYARD].size - nplayliquid);
 }
 
 float pick_unplayable_domino_probability(Game *g, int n_solid, int n_liquid){ // takes how many unplayable dominoes in each group of the boneyard
     if(!boneyard_is_pickable(&g->hands))
         return 0.0f;
-    float solid_prob = (float) n_solid / g->hands.hand_sizes[NP];
+    float solid_prob = (float) n_solid / g->hands.hand_sizes[BONEYARD];
     float liquid_prob = 0.0f;
-    if(g->hands.liquid_groups[NP].size != 0)
-        liquid_prob = (float) (n_liquid * (g->hands.hand_sizes[NP] - g->hands.solid_groups[NP].size)) / (g->hands.liquid_groups[NP].size * g->hands.hand_sizes[NP]);
+    if(g->hands.liquid_groups[BONEYARD].size != 0)
+        liquid_prob = (float) (n_liquid * (g->hands.hand_sizes[BONEYARD] - g->hands.solid_groups[BONEYARD].size)) / (g->hands.liquid_groups[BONEYARD].size * g->hands.hand_sizes[BONEYARD]);
     return liquid_prob + solid_prob;
 }
 
@@ -191,7 +191,9 @@ KEEPALIVE
 float pass_probability_from_num_moves(Game *g, int n){
     if(g->snake.head == NULL)
         return 0.0f;
-    return pass_probability(g, n - !!possible_possession(g->turn, &g->hands, g->snake.head->domino.right, g->snake.tail->domino.left));
+    int left = g->snake.tail->domino.left;
+    int right = g->snake.head->domino.right;
+    return pass_probability(g, n - (left != right && possible_possession(g->turn, &g->hands, right, left)));
 }
 
 float pass_probability(Game *g, int n){ // n is the number of distinct playable dominoes by the player
@@ -201,7 +203,7 @@ float pass_probability(Game *g, int n){ // n is the number of distinct playable 
     int m = g->hands.liquid_groups[g->turn].size - n; // number of unknown dominoes that are not playable
     if(k > m)
         return 0.0f;
-    return  ((float) FACTORIAL[m] / FACTORIAL[m-k]) * ((float) FACTORIAL[m + n - k] / FACTORIAL[m + n]);
+    return (float) ((FACTORIAL[m] / FACTORIAL[m-k]) * (FACTORIAL[m + n - k] / FACTORIAL[m + n]));
 }
 
 
@@ -256,7 +258,7 @@ void unabsent(Game *g){ // this isn't the inverse of the function above, this fu
     int right = g->snake.head->domino.right, left = g->snake.tail->domino.left;
     for(int i = 0; i < PIPS; i++){
         for(int j = 0; j <= i; j++){
-            if(i != left && i != right && j != left && j != right && possible_possession(NP, &g->hands, i, j)){
+            if(i != left && i != right && j != left && j != right && possible_possession(BONEYARD, &g->hands, i, j)){
                 //printf("setting %d %d\n", i, j);
                 set_possible_owner_pick(g->turn, &g->hands, i, j);
                 //print_hand(&g->hands, g->turn);
@@ -290,7 +292,7 @@ void perfect_pick(Game *g, Move move){
     set_sole_owner_pick(g->turn, &g->hands, move.perfect_pick.left, move.perfect_pick.right);
     
     g->hands.hand_sizes[g->turn]++;
-    g->hands.hand_sizes[NP]--;
+    g->hands.hand_sizes[BONEYARD]--;
     emit_collapse(&g->hands);
 }
 
@@ -301,7 +303,7 @@ void undo_perfect_pick(Game *g, Hands *prev){
 void imperfect_pick(Game *g, Move move){
     pick_liquid_update(g);
     g->hands.hand_sizes[g->turn] += move.imperfect_pick.count;
-    g->hands.hand_sizes[NP] -= move.imperfect_pick.count;
+    g->hands.hand_sizes[BONEYARD] -= move.imperfect_pick.count;
     emit_collapse(&g->hands);
 }
 

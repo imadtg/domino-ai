@@ -16,7 +16,6 @@ typedef struct {
     int hand_sizes[NP+1];
     LiquidGroup liquid_groups[NP+1]; // this is the table that stores the liquid groups of each player's hand.
     SolidGroup solid_groups[NP+1]; // this is the table that stores the solid group of each player's hand.
-    SolidGroup boneyard_groups_grouped_by_pip[PIPS]; // this table stores the weight and number of solid dominoes grouped by pip in the boneyard, used for pick loss evaluation.
 } Hands;
 
 // Weight calculation
@@ -27,10 +26,6 @@ float calc_true_liquid_weight(int player, Hands *hands);
 float calc_weight(int player, Hands *hands);
 
 // Solid weight management
-void increment_solid_player(int player, Hands *hands, int i, int j);
-void decrement_solid_player(int player, Hands *hands, int i, int j);
-void increment_solid_boneyard(Hands *hands, int i, int j);
-void decrement_solid_boneyard(Hands *hands, int i, int j);
 void increment_solid(int player, Hands *hands, int i, int j);
 void decrement_solid(int player, Hands *hands, int i, int j);
 
@@ -39,10 +34,6 @@ void increment_liquid(int player, Hands *hands, int i, int j);
 void decrement_liquid(int player, Hands *hands, int i, int j);
 
 // Conversions
-void convert_to_liquid_player(int player, Hands *hands, int i, int j);
-void convert_to_solid_player(int player, Hands *hands, int i, int j);
-void convert_to_solid_boneyard(Hands *hands, int i, int j);
-void convert_to_liquid_boneyard(Hands *hands, int i, int j);
 void convert_to_solid(int player, Hands *hands, int i, int j);
 void convert_to_liquid(int player, Hands *hands, int i, int j);
 
