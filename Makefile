@@ -5,54 +5,97 @@ WASM_CC = emcc
 
 ifeq ($(OS), Windows_NT)
 RM = del /F /Q
+MKDIR_DIST = if not exist dist mkdir dist
+MKDIR_DIST_DEV = if not exist dist\dev mkdir dist\dev
 NATIVE_EXECUTABLE = out\dominoai.exe
-WASM_ARTIFACTS = dist\index.mjs dist\index.wasm
+NATIVE_DEBUG_EXECUTABLE = out\dominoai-debug.exe
+NATIVE_DEBUG_SANITIZERS =
+WASM_ARTIFACTS = dist\index.mjs dist\index.wasm dist\dev\index.mjs dist\dev\index.wasm
 else
 RM = rm -f
+MKDIR_DIST = mkdir -p dist
+MKDIR_DIST_DEV = mkdir -p dist/dev
 NATIVE_EXECUTABLE = out/dominoai.out
-WASM_ARTIFACTS = dist/index.mjs dist/index.wasm
+NATIVE_DEBUG_EXECUTABLE = out/dominoai-debug.out
+NATIVE_DEBUG_SANITIZERS = -fsanitize=address,undefined
+WASM_ARTIFACTS = dist/index.mjs dist/index.wasm dist/dev/index.mjs dist/dev/index.wasm
 endif
 
 WASM_TARGET = dist/index.mjs
+WASM_DEV_TARGET = dist/dev/index.mjs
 
-NATIVE_CFLAGS = -c -Wall -O3
-NATIVE_LDFLAGS = -lm
-WASM_CFLAGS = -c -Wall -g -sWASM_WORKERS
-WASM_LDFLAGS = -lm -sNO_EXIT_RUNTIME -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,wasmMemory,getValue,setValue -sNO_INVOKE_RUN -sASSERTIONS -sEXPORT_ALL -g -sERROR_ON_WASM_CHANGES_AFTER_LINK -sWASM_BIGINT -sENVIRONMENT=web,webview,worker -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sWASM_WORKERS
+NATIVE_CFLAGS = -c -Wall -O3 -flto
+NATIVE_LDFLAGS = -O3 -flto -lm
+
+NATIVE_DEBUG_CFLAGS = -c -Wall -O0 -g $(NATIVE_DEBUG_SANITIZERS)
+NATIVE_DEBUG_LDFLAGS = -O0 -g $(NATIVE_DEBUG_SANITIZERS) -lm
+
+WASM_COMMON_CFLAGS = -c -Wall -sWASM_WORKERS
+WASM_COMMON_LDFLAGS = -lm -sNO_EXIT_RUNTIME -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,wasmMemory,getValue,setValue -sNO_INVOKE_RUN -sEXPORT_ALL -sWASM_BIGINT -sENVIRONMENT=web,webview,worker -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sWASM_WORKERS
+
+WASM_CFLAGS = $(WASM_COMMON_CFLAGS) -O3 -flto
+WASM_LDFLAGS = $(WASM_COMMON_LDFLAGS) -O3 -flto
+
+WASM_DEV_CFLAGS = $(WASM_COMMON_CFLAGS) -O0 -g
+WASM_DEV_LDFLAGS = $(WASM_COMMON_LDFLAGS) -O0 -g -sASSERTIONS -sERROR_ON_WASM_CHANGES_AFTER_LINK
 
 SOURCES = $(wildcard *.c)
+HEADERS = $(wildcard *.h)
 NATIVE_SOURCES = $(filter-out wasm.c,$(SOURCES))
 WASM_SOURCES = $(SOURCES)
 NATIVE_OBJECTS = $(NATIVE_SOURCES:.c=.native.o)
+NATIVE_DEBUG_OBJECTS = $(NATIVE_SOURCES:.c=.native-debug.o)
 WASM_OBJECTS = $(WASM_SOURCES:.c=.wasm.o)
+WASM_DEV_OBJECTS = $(WASM_SOURCES:.c=.wasm-dev.o)
 
-.PHONY: all native wasm clean clean-native clean-wasm
+.PHONY: all native native-debug wasm wasm-prod wasm-dev clean clean-native clean-wasm
 
 all: native wasm
 
 native: $(NATIVE_EXECUTABLE)
 
-wasm: $(WASM_TARGET)
+native-debug: $(NATIVE_DEBUG_EXECUTABLE)
+
+wasm: wasm-prod wasm-dev
+
+wasm-prod: $(WASM_TARGET)
+
+wasm-dev: $(WASM_DEV_TARGET)
 
 $(NATIVE_EXECUTABLE): $(NATIVE_OBJECTS)
 	$(NATIVE_CC) $(NATIVE_OBJECTS) $(NATIVE_LDFLAGS) -o $@
 
+$(NATIVE_DEBUG_EXECUTABLE): $(NATIVE_DEBUG_OBJECTS)
+	$(NATIVE_CC) $(NATIVE_DEBUG_OBJECTS) $(NATIVE_DEBUG_LDFLAGS) -o $@
+
 $(WASM_TARGET): $(WASM_OBJECTS) | dist
 	$(WASM_CC) $(WASM_OBJECTS) $(WASM_LDFLAGS) -o $@
 
-dist:
-	mkdir dist
+$(WASM_DEV_TARGET): $(WASM_DEV_OBJECTS) | dist/dev
+	$(WASM_CC) $(WASM_DEV_OBJECTS) $(WASM_DEV_LDFLAGS) -o $@
 
-%.native.o: %.c Makefile
+dist:
+	$(MKDIR_DIST)
+
+dist/dev: | dist
+	$(MKDIR_DIST_DEV)
+
+%.native.o: %.c $(HEADERS) Makefile
 	$(NATIVE_CC) $(NATIVE_CFLAGS) $< -o $@
 
-%.wasm.o: %.c Makefile
+%.native-debug.o: %.c $(HEADERS) Makefile
+	$(NATIVE_CC) $(NATIVE_DEBUG_CFLAGS) $< -o $@
+
+%.wasm.o: %.c $(HEADERS) Makefile
 	$(WASM_CC) $(WASM_CFLAGS) $< -o $@
+
+%.wasm-dev.o: %.c $(HEADERS) Makefile
+	$(WASM_CC) $(WASM_DEV_CFLAGS) $< -o $@
 
 clean: clean-native clean-wasm
 
 clean-native:
-	$(RM) $(NATIVE_OBJECTS) $(NATIVE_EXECUTABLE)
+	$(RM) $(NATIVE_OBJECTS) $(NATIVE_DEBUG_OBJECTS) $(NATIVE_EXECUTABLE) $(NATIVE_DEBUG_EXECUTABLE)
 
 clean-wasm:
-	$(RM) $(WASM_OBJECTS) $(WASM_ARTIFACTS)
+	$(RM) $(WASM_OBJECTS) $(WASM_DEV_OBJECTS) $(WASM_ARTIFACTS)

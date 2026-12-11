@@ -10,7 +10,12 @@
   "exports": {
     ".": {
       "types": "./index.d.ts",
-      "import": "./dist/index.mjs"
+      "development": "./dist/dev/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./debug": {
+      "types": "./index.d.ts",
+      "default": "./dist/dev/index.mjs"
     }
   },
   "files": [
