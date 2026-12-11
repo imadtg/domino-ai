@@ -139,7 +139,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         *pass_score = pick_loss_evaluation(g);
                     }
                 } else {
-                    if(hand_is_solid(BONEYARD, &g->hands) || hand_is_solid(g->turn, &g->hands)){ // do not introduce uncertainty by doing imperfect picks if either boneyard or hand is known.
+                    if(hand_is_solid(BONEYARD, &g->hands) || g->turn == SELF){ // do not introduce uncertainty by doing imperfect picks if either boneyard is known or it is SELF's turn.
                         Move perfect_picking_moves[g->hands.liquid_groups[BONEYARD].size + g->hands.solid_groups[BONEYARD].size];
                         int nperf;
                         get_perfect_picking_moves(g, perfect_picking_moves, &nperf);
