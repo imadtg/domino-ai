@@ -142,14 +142,14 @@ int boneyard_is_pickable(Hands *hands){
 #if BLOCK
     return 0;
 #else
-    return !hand_is_empty(NP, hands);
+    return !hand_is_empty(BONEYARD, hands);
 #endif
 }
 
 // perfect boneyard picks
 void set_sole_owner_pick(int player, Hands *hands, int i, int j){ // needs not be optimized
     if(certain(hands, i, j)){
-        decrement_solid(NP, hands, i, j);
+        decrement_solid(BONEYARD, hands, i, j);
     } else {
         for(int p = 0; p <= NP; p++){
             if(possible_possession(p, hands, i, j))
@@ -211,7 +211,7 @@ void set_possible_owner_pick(int player, Hands *hands, int i, int j){ // imperfe
     if(possible_possession(player, hands, i, j))
         return;
     if(certain(hands, i, j))
-        convert_to_liquid(NP, hands, i, j);
+        convert_to_liquid(BONEYARD, hands, i, j);
     increment_liquid(player, hands, i, j);
     or_ownership((1 << player), hands, i, j);
 }
@@ -295,7 +295,7 @@ float weight(Hands *hands, int player){
 
 void print_hand(Hands *hands, int player) {
     int max = 0, min = 0;
-    if(player == NP) printf("Boneyard:");
+    if(player == BONEYARD) printf("Boneyard:");
     else printf("Player %d:", player);
     for(int i = 0; i < PIPS; i++) {
         for(int j = 0; j <= i; j++) {
@@ -330,7 +330,7 @@ void get_hand_sizes(Hands *hands) {
         scanf("%d", &hands->hand_sizes[i]);
     }
     printf("Boneyard: ");
-    scanf("%d", &hands->hand_sizes[NP]);
+    scanf("%d", &hands->hand_sizes[BONEYARD]);
 }
 
 // initialize a hands struct
@@ -348,7 +348,7 @@ void get_hand(Hands *hands, int player) { // reads the dominoes of one player, w
     int left, right;
     int mask[PIPS][PIPS];
     memset(mask, 0, PIPS * PIPS * sizeof(int));
-    if(player == NP) printf("Give boneyard: \n");
+    if(player == BONEYARD) printf("Give boneyard: \n");
     else printf("Give player %d's dominoes: \n", player);
     for(int i = 0; i < hands->hand_sizes[player]; i++){
         printf("Give domino %d: ", i);

@@ -75,10 +75,10 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
     int n_liquid = 0, w_liquid = 0; // count and pip weight of liquid playable boneyard dominoes
 
     for(int pip = 0; pip < PIPS; pip++){ // scan tiles matching the left end
-        if(sole_possession(NP, &g->hands, left, pip)){
+        if(sole_possession(BONEYARD, &g->hands, left, pip)){
             n_solid++;
             w_solid += left + pip;
-        } else if(possible_possession(NP, &g->hands, left, pip)){
+        } else if(possible_possession(BONEYARD, &g->hands, left, pip)){
             n_liquid++;
             w_liquid += left + pip;
         }
@@ -87,10 +87,10 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
         for(int pip = 0; pip < PIPS; pip++){
             if(pip == left)
                 continue; // [left|right] was already counted in the left-end loop
-            if(sole_possession(NP, &g->hands, right, pip)){
+            if(sole_possession(BONEYARD, &g->hands, right, pip)){
                 n_solid++;
                 w_solid += right + pip;
-            } else if(possible_possession(NP, &g->hands, right, pip)){
+            } else if(possible_possession(BONEYARD, &g->hands, right, pip)){
                 n_liquid++;
                 w_liquid += right + pip;
             }
@@ -99,8 +99,8 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
 
     float n_playable = n_solid;
     float w_playable = w_solid;
-    int possible_liquid = g->hands.liquid_groups[NP].size; // dominoes that could be in the boneyard
-    int actual_liquid = g->hands.hand_sizes[NP] - g->hands.solid_groups[NP].size; // how many of them are actually in the boneyard
+    int possible_liquid = g->hands.liquid_groups[BONEYARD].size; // dominoes that could be in the boneyard
+    int actual_liquid = g->hands.hand_sizes[BONEYARD] - g->hands.solid_groups[BONEYARD].size; // how many of them are actually in the boneyard
     if(possible_liquid > 0 && actual_liquid > 0){
         float prob = (float) actual_liquid / possible_liquid; // probability a particular liquid domino is in the boneyard
         n_playable += n_liquid * prob;
@@ -108,7 +108,7 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
     }
 
     // negative hypergeometric: (U / (n_playable + 1)) * (unplayable_weight / U) -> U cancels
-    float pick_loss = (weight(&g->hands, NP) - w_playable) / (n_playable + 1.0f);
+    float pick_loss = (weight(&g->hands, BONEYARD) - w_playable) / (n_playable + 1.0f);
     int sign = (g->turn == 0) ? 1 : -1;
     return heuristic_evaluation(g) + sign * pick_loss;
 }
@@ -117,10 +117,10 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
     *prob = pass_probability_from_num_moves(g, n);
     if(*prob != 0){
         if(boneyard_is_pickable(&g->hands)){ // we have to handle picking from the boneyard
-            if(is_passing(g, NP)){ // there is no playable domino left in the boneyard, we will pick it all.
+            if(is_passing(g, BONEYARD)){ // there is no playable domino left in the boneyard, we will pick it all.
                 Move pick_all_of_boneyard;
                 pick_all_of_boneyard.type = IMPERFECT_PICK;
-                pick_all_of_boneyard.imperfect_pick.count = g->hands.hand_sizes[NP];
+                pick_all_of_boneyard.imperfect_pick.count = g->hands.hand_sizes[BONEYARD];
                 imperfect_pick(g, pick_all_of_boneyard);
                 *pass_score = ai_function(g, depth, skip, nodes);
                 undo_imperfect_pick(g, anchor);
@@ -129,7 +129,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                 if(skip){ // to reduce the branching factor, we can estimate the score by the average weight difference after picking from the boneyard
                     Move picking_moves[DCOUNT];
                     int nperf = 0;
-                    if(hand_is_solid(NP, &g->hands) && g->hands.hand_sizes[NP] == 1)
+                    if(hand_is_solid(BONEYARD, &g->hands) && g->hands.hand_sizes[BONEYARD] == 1)
                         get_perfect_picking_moves(g, picking_moves, &nperf);
                     if(nperf == 1){
                         perfect_pick(g, picking_moves[0]);
@@ -139,8 +139,8 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         *pass_score = pick_loss_evaluation(g);
                     }
                 } else {
-                    if(hand_is_solid(NP, &g->hands) || hand_is_solid(g->turn, &g->hands)){ // do not introduce uncertainty by doing imperfect picks if either boneyard or hand is known.
-                        Move perfect_picking_moves[g->hands.liquid_groups[NP].size + g->hands.solid_groups[NP].size];
+                    if(hand_is_solid(BONEYARD, &g->hands) || hand_is_solid(g->turn, &g->hands)){ // do not introduce uncertainty by doing imperfect picks if either boneyard or hand is known.
+                        Move perfect_picking_moves[g->hands.liquid_groups[BONEYARD].size + g->hands.solid_groups[BONEYARD].size];
                         int nperf;
                         get_perfect_picking_moves(g, perfect_picking_moves, &nperf);
                         *pass_score = 0;

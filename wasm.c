@@ -22,7 +22,7 @@ int get_pips(){
 
 KEEPALIVE
 int get_current_player(){
-    return 1;
+    return CURRENT_PLAYER;
 }
 
 KEEPALIVE
@@ -84,7 +84,7 @@ KEEPALIVE
 void pick_all_boneyard(Game *game){
     Move pick_all_of_boneyard;
     pick_all_of_boneyard.type = IMPERFECT_PICK;
-    pick_all_of_boneyard.imperfect_pick.count = game->hands.hand_sizes[NP];
+    pick_all_of_boneyard.imperfect_pick.count = game->hands.hand_sizes[BONEYARD];
     imperfect_pick(game, pick_all_of_boneyard);
 }
 
