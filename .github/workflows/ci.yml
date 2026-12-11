@@ -21,20 +21,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.1
-
-      - uses: mymindstorm/setup-emsdk@v16
-        with:
-          version: 6.0.2
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24.11.1
+      - uses: ./.github/actions/setup-toolchain
 
       - name: Build native binary (O3 + LTO)
         run: make native
+
+      - name: Build native debug binary (O0 + g + sanitizers)
+        run: make native-debug
 
       - name: Install JS dependencies
         run: bun install --frozen-lockfile

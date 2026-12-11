@@ -1,0 +1,17 @@
+name: Setup toolchain
+description: Install pinned Bun, Emscripten, and Node.js versions
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.3.1
+
+    - uses: mymindstorm/setup-emsdk@v16
+      with:
+        version: 6.0.2
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24.11.1
