@@ -10,7 +10,7 @@ MKDIR_DIST_DEV = if not exist dist\dev mkdir dist\dev
 NATIVE_EXECUTABLE = out\dominoai.exe
 NATIVE_DEBUG_EXECUTABLE = out\dominoai-debug.exe
 NATIVE_DEBUG_SANITIZERS =
-WASM_ARTIFACTS = dist\index.mjs dist\index.wasm dist\dev\index.mjs dist\dev\index.wasm
+WASM_ARTIFACTS = dist\index.mjs dist\index.wasm dist\engine.mjs dist\dev\index.mjs dist\dev\index.wasm dist\dev\engine.mjs
 else
 RM = rm -f
 MKDIR_DIST = mkdir -p dist
@@ -18,11 +18,14 @@ MKDIR_DIST_DEV = mkdir -p dist/dev
 NATIVE_EXECUTABLE = out/dominoai.out
 NATIVE_DEBUG_EXECUTABLE = out/dominoai-debug.out
 NATIVE_DEBUG_SANITIZERS = -fsanitize=address,undefined
-WASM_ARTIFACTS = dist/index.mjs dist/index.wasm dist/dev/index.mjs dist/dev/index.wasm
+WASM_ARTIFACTS = dist/index.mjs dist/index.wasm dist/engine.mjs dist/dev/index.mjs dist/dev/index.wasm dist/dev/engine.mjs
 endif
 
 WASM_TARGET = dist/index.mjs
 WASM_DEV_TARGET = dist/dev/index.mjs
+ENGINE_TARGET = dist/engine.mjs
+ENGINE_DEV_TARGET = dist/dev/engine.mjs
+BUNDLER = bun build
 
 NATIVE_CFLAGS = -c -Wall -O3 -flto
 NATIVE_LDFLAGS = -O3 -flto -lm
@@ -30,8 +33,8 @@ NATIVE_LDFLAGS = -O3 -flto -lm
 NATIVE_DEBUG_CFLAGS = -c -Wall -O0 -g $(NATIVE_DEBUG_SANITIZERS)
 NATIVE_DEBUG_LDFLAGS = -O0 -g $(NATIVE_DEBUG_SANITIZERS) -lm
 
-WASM_COMMON_CFLAGS = -c -Wall -sWASM_WORKERS
-WASM_COMMON_LDFLAGS = -lm -sNO_EXIT_RUNTIME -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,wasmMemory,getValue,setValue -sNO_INVOKE_RUN -sEXPORT_ALL -sWASM_BIGINT -sENVIRONMENT=web,webview,worker -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sWASM_WORKERS
+WASM_COMMON_CFLAGS = -c -Wall -sSHARED_MEMORY
+WASM_COMMON_LDFLAGS = -lm -sNO_EXIT_RUNTIME -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,wasmMemory,getValue,setValue -sNO_INVOKE_RUN -sEXPORT_ALL -sWASM_BIGINT -sENVIRONMENT=web,webview,worker,node -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sSHARED_MEMORY
 
 WASM_CFLAGS = $(WASM_COMMON_CFLAGS) -O3 -flto
 WASM_LDFLAGS = $(WASM_COMMON_LDFLAGS) -O3 -flto
@@ -41,6 +44,7 @@ WASM_DEV_LDFLAGS = $(WASM_COMMON_LDFLAGS) -O0 -g -sASSERTIONS -sERROR_ON_WASM_CH
 
 SOURCES = $(wildcard *.c)
 HEADERS = $(wildcard *.h)
+ENGINE_SOURCES = src/entry.ts src/engine.ts src/wasm-types.ts src/index.d.mts
 NATIVE_SOURCES = $(filter-out wasm.c,$(SOURCES))
 WASM_SOURCES = $(SOURCES)
 NATIVE_OBJECTS = $(NATIVE_SOURCES:.c=.native.o)
@@ -48,7 +52,7 @@ NATIVE_DEBUG_OBJECTS = $(NATIVE_SOURCES:.c=.native-debug.o)
 WASM_OBJECTS = $(WASM_SOURCES:.c=.wasm.o)
 WASM_DEV_OBJECTS = $(WASM_SOURCES:.c=.wasm-dev.o)
 
-.PHONY: all native native-debug wasm wasm-prod wasm-dev clean clean-native clean-wasm
+.PHONY: all native native-debug wasm wasm-prod wasm-dev engine clean clean-native clean-wasm
 
 all: native wasm
 
@@ -58,9 +62,11 @@ native-debug: $(NATIVE_DEBUG_EXECUTABLE)
 
 wasm: wasm-prod wasm-dev
 
-wasm-prod: $(WASM_TARGET)
+wasm-prod: $(WASM_TARGET) $(ENGINE_TARGET)
 
-wasm-dev: $(WASM_DEV_TARGET)
+wasm-dev: $(WASM_DEV_TARGET) $(ENGINE_DEV_TARGET)
+
+engine: $(ENGINE_TARGET) $(ENGINE_DEV_TARGET)
 
 $(NATIVE_EXECUTABLE): $(NATIVE_OBJECTS)
 	$(NATIVE_CC) $(NATIVE_OBJECTS) $(NATIVE_LDFLAGS) -o $@
@@ -73,6 +79,12 @@ $(WASM_TARGET): $(WASM_OBJECTS) | dist
 
 $(WASM_DEV_TARGET): $(WASM_DEV_OBJECTS) | dist/dev
 	$(WASM_CC) $(WASM_DEV_OBJECTS) $(WASM_DEV_LDFLAGS) -o $@
+
+$(ENGINE_TARGET): $(ENGINE_SOURCES) | dist
+	$(BUNDLER) src/entry.ts --outfile $@ --format esm --external "*.mjs"
+
+$(ENGINE_DEV_TARGET): $(ENGINE_SOURCES) | dist/dev
+	$(BUNDLER) src/entry.ts --outfile $@ --format esm --external "*.mjs"
 
 dist:
 	$(MKDIR_DIST)

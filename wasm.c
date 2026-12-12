@@ -21,13 +21,30 @@ int get_pips(){
 }
 
 KEEPALIVE
-int get_current_player(){
+int get_self(){
     return SELF;
 }
 
 KEEPALIVE
+int get_boneyard(){
+    return BONEYARD;
+}
+
+KEEPALIVE
 Game *alloc_game(){ // TODO: handle failures on this side of the interface
-    return malloc(sizeof(Game));
+    return calloc(1, sizeof(Game));
+}
+
+KEEPALIVE
+void free_game(Game *game){
+    if(!game)
+        return;
+    for(int i = 0; i < PIPS; i++){
+        for(int j = 0; j < PIPS; j++){
+            free(game->block_set[i][j]);
+        }
+    }
+    free(game);
 }
 
 KEEPALIVE
@@ -133,25 +150,22 @@ void populate_imperfect_picking_move(Move *move, int amount){
 
 KEEPALIVE
 void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth, float *score, int *nodes){
-    printf("DEBUGGING PRINTS:\n");
-    print_game(game);
-    print_playing_moves(moves, n);
-    printf("depth: %d, movecount: %d\n", depth, n);
-    printf("move pointer: %p\n", move);
+    if(n <= 0){
+        *nodes = 0;
+        *score = 0.0f;
+        return;
+    }
     float scores[n];
     *nodes = 0;
     // TODO: delegate choice of AI function and the skip flag to this wrapper's parameters instead of hardcoding them...
     Move best = best_move(game, moves, scores, n, depth, 1, nodes, expectiminimax);
     for(int i = 0; i < n; i++){
         if(best.play.left == moves[i].play.left && best.play.right == moves[i].play.right && best.type == moves[i].type){
-            printf("best move: ");
             *score = scores[i];
+            break;
         }
-        printf("score of move [%d|%d] %d: %f\n", moves[i].play.left, moves[i].play.right, moves[i].type, scores[i]);
     }
-    printf("best move found: [%d|%d] %d: %f\n", best.play.left, best.play.right, best.type, *score);
     *move = best;
-    printf("END OF DEBUGGING PRINTS.\n");
 }
 
 KEEPALIVE
@@ -192,6 +206,11 @@ enum Type get_IMPERFECT_PICK(){
 KEEPALIVE
 enum Type get_PASS(){
     return PASS;
+}
+
+KEEPALIVE
+void free_ptr(void *ptr){
+    free(ptr);
 }
 
 #endif

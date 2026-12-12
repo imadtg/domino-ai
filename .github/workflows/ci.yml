@@ -32,8 +32,14 @@ jobs:
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
 
+      - name: Typecheck TypeScript facade and public declarations
+        run: bun run typecheck
+
       - name: Build production and dev WASM bundles
         run: npm run build
+
+      - name: Run WASM engine tests
+        run: bun test
 
       - name: Verify npm package contents
         run: npm pack --dry-run
