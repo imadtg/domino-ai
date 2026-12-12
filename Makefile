@@ -84,7 +84,7 @@ $(ENGINE_TARGET): $(ENGINE_SOURCES) Makefile | dist
 	$(BUNDLER) src/entry.ts --outfile $@ --format esm --external "*.mjs"
 
 $(ENGINE_DEV_TARGET): $(ENGINE_SOURCES) Makefile | dist/dev
-	$(BUNDLER) src/entry.ts --outfile $@ --format esm --external "*.mjs"
+	$(BUNDLER) src/entry.ts --outfile $@ --format esm --sourcemap=inline --external "*.mjs"
 
 dist:
 	$(MKDIR_DIST)

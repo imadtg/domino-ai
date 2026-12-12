@@ -38,6 +38,8 @@ The WASM module uses shared linear memory (`SharedArrayBuffer`) so searches runn
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Embedder-Policy: require-corp`
 
+Note: `bestMove()` and `iterativeDeepening()` clear the cancellation flag when a new search starts, so cross-thread cancellations should be written while a search is running.
+
 ### 0.2.0 Breaking Changes
 
 - Replaced the low-level Emscripten module export (`createModule` / `DominoAiModule`) with the high-level `createEngine` / `DominoEngine` API.

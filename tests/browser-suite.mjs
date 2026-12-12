@@ -492,6 +492,44 @@ async function runSuiteForBundle(bundle) {
             boneyard: { pieces: [], count: 0 },
           }),
         );
+        // Duplicate certain piece across hands (even flipped [6|5] vs [5|6]) must throw
+        assertThrows(
+          () =>
+            engine.initialize({
+              turn: 1,
+              hands: [
+                {
+                  pieces: [{ piece: { left: 5, right: 6 }, presence: "certain" }],
+                  count: 1,
+                },
+                {
+                  pieces: [{ piece: { left: 6, right: 5 }, presence: "certain" }],
+                  count: 1,
+                },
+              ],
+              boneyard: { pieces: [], count: 0 },
+            }),
+          "duplicate certain piece",
+        );
+        // More certain pieces than hand count must throw
+        assertThrows(
+          () =>
+            engine.initialize({
+              turn: 1,
+              hands: [
+                { pieces: [], count: 1 },
+                {
+                  pieces: [
+                    { piece: { left: 0, right: 0 }, presence: "certain" },
+                    { piece: { left: 1, right: 1 }, presence: "certain" },
+                  ],
+                  count: 1,
+                },
+              ],
+              boneyard: { pieces: [], count: 0 },
+            }),
+          "certain pieces",
+        );
         // Prior valid state must be intact after failed initialize()
         assertEqual(engine.turn, 1, "preserved turn");
         assertEqual(engine.handSize(1), 7, "preserved hand size");
@@ -505,6 +543,7 @@ async function runSuiteForBundle(bundle) {
           engine.playMove({ piece: { left: -1, right: 0 }, side: "left" }),
         );
         assertThrows(() => engine.perfectPick({ left: 0, right: 7 }));
+        assertThrows(() => engine.imperfectPick(0));
         assertThrows(() => engine.imperfectPick(-1));
         assertThrows(() => engine.imperfectPick(99));
         assertThrows(() => engine.handSize(3));

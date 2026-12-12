@@ -188,6 +188,7 @@ export class DominoEngineBase {
     this.assertPlayerIndex(setup.turn, "setup.turn");
 
     const allHands = [...setup.hands, setup.boneyard];
+    const seenCertain = new Set<number>();
     let totalCount = 0;
     for (let i = 0; i < allHands.length; i++) {
       const { count, pieces } = allHands[i];
@@ -197,8 +198,26 @@ export class DominoEngineBase {
         );
       }
       totalCount += count;
-      for (const { piece } of pieces) {
+      let certainCount = 0;
+      for (const { piece, presence } of pieces) {
         this.assertPiece(piece);
+        if (presence === "certain") {
+          certainCount++;
+          const key =
+            Math.min(piece.left, piece.right) * pips +
+            Math.max(piece.left, piece.right);
+          if (seenCertain.has(key)) {
+            throw new Error(
+              `domino-ai: duplicate certain piece [${piece.left}|${piece.right}] in setup`,
+            );
+          }
+          seenCertain.add(key);
+        }
+      }
+      if (certainCount > count) {
+        throw new Error(
+          `domino-ai: hand ${i} has ${certainCount} certain pieces but count is ${count}`,
+        );
       }
     }
     if (totalCount > dcount) {
@@ -234,6 +253,9 @@ export class DominoEngineBase {
       for (const { piece, presence } of setup.boneyard.pieces) {
         if (presence === "certain") {
           m._collapse_piece(boneyard, hands, piece.left, piece.right);
+        } else {
+          // possible piece in boneyard: mark absent from self, matching opponent possible pieces
+          m._absent_piece(self, hands, piece.left, piece.right);
         }
       }
       m._emit_collapse(hands);
@@ -292,9 +314,9 @@ export class DominoEngineBase {
       gamePtr,
       this.module._get_boneyard(),
     );
-    if (!Number.isInteger(count) || count < 0 || count > boneyardSize) {
+    if (!Number.isInteger(count) || count < 1 || count > boneyardSize) {
       throw new Error(
-        `domino-ai: imperfectPick count must be an integer in [0, ${boneyardSize}], received ${count}`,
+        `domino-ai: imperfectPick count must be an integer in [1, ${boneyardSize}], received ${count}`,
       );
     }
     this.withScratchMove((movePtr) => {
