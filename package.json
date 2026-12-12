@@ -1,6 +1,6 @@
 {
   "name": "domino-ai",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A WebAssembly build of the Domino AI engine",
   "license": "MIT",
   "type": "module",
@@ -16,7 +16,8 @@
     "./debug": {
       "types": "./index.d.ts",
       "default": "./dist/dev/engine.mjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "index.d.ts",

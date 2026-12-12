@@ -50,6 +50,7 @@ export interface EngineOptions {
   print?: (...args: string[]) => void;
   printErr?: (...args: string[]) => void;
   locateFile?: (path: string, prefix: string) => string;
+  wasmBinary?: ArrayBuffer | Uint8Array;
 }
 
 export class DominoEngine {
@@ -65,6 +66,7 @@ export class DominoEngine {
   get turn(): number;
   get isOver(): boolean;
 
+  handSize(player: number): number;
   cancelSearch(): void;
   initialize(setup: GameSetup, knownPlayer?: number): void;
   playMove(move: Move): void;
@@ -81,7 +83,5 @@ export class DominoEngine {
   dispose(): void;
 }
 
-export declare function createEngine(
-  options?: EngineOptions,
-): Promise<DominoEngine>;
+export function createEngine(options?: EngineOptions): Promise<DominoEngine>;
 export default createEngine;

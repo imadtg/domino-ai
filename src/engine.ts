@@ -56,6 +56,7 @@ export interface EngineOptions {
   print?: (...args: string[]) => void;
   printErr?: (...args: string[]) => void;
   locateFile?: (path: string, prefix: string) => string;
+  wasmBinary?: ArrayBuffer | Uint8Array;
 }
 
 const DEFAULT_PRINT = (...args: string[]) => {
@@ -66,6 +67,7 @@ export class DominoEngineBase {
   private module: DominoAiModule;
   private gamePtr: number;
   private fallbackAddr: number;
+  private stateVersion = 0;
 
   protected constructor(module: DominoAiModule) {
     this.module = module;
@@ -88,6 +90,42 @@ export class DominoEngineBase {
       throw new Error("domino-ai: engine has been disposed");
     }
     return this.gamePtr;
+  }
+
+  private assertNonZero(...ptrs: number[]): void {
+    for (const ptr of ptrs) {
+      if (!ptr) {
+        throw new Error("domino-ai: failed to allocate WASM scratch memory");
+      }
+    }
+  }
+
+  private assertPiece(piece: Piece): void {
+    const pips = this.module._get_pips();
+    if (
+      !Number.isInteger(piece.left) ||
+      !Number.isInteger(piece.right) ||
+      piece.left < 0 ||
+      piece.left >= pips ||
+      piece.right < 0 ||
+      piece.right >= pips
+    ) {
+      throw new Error(
+        `domino-ai: piece pips must be integers in [0, ${pips - 1}], received [${piece.left}|${piece.right}]`,
+      );
+    }
+  }
+
+  private assertPlayerIndex(
+    player: number,
+    label: string,
+    maxInclusive = this.module._get_number_of_players() - 1,
+  ): void {
+    if (!Number.isInteger(player) || player < 0 || player > maxInclusive) {
+      throw new Error(
+        `domino-ai: ${label} must be an integer in [0, ${maxInclusive}], received ${player}`,
+      );
+    }
   }
 
   get sharedMemory(): SharedArrayBuffer {
@@ -123,6 +161,12 @@ export class DominoEngineBase {
     return this.module._over(this.requireGamePtr()) !== 0;
   }
 
+  handSize(player: number): number {
+    const gamePtr = this.requireGamePtr();
+    this.assertPlayerIndex(player, "player", this.module._get_boneyard());
+    return this.module._get_hand_size(gamePtr, player);
+  }
+
   cancelSearch(): void {
     const flag = new Int32Array(this.sharedMemory);
     Atomics.store(flag, this.fallbackAddr >>> 2, 1);
@@ -132,41 +176,82 @@ export class DominoEngineBase {
     const prevGamePtr = this.requireGamePtr();
     const m = this.module;
     const np = m._get_number_of_players();
+    const pips = m._get_pips();
+    const dcount = (pips * (pips + 1)) / 2;
+
     if (setup.hands.length !== np) {
       throw new Error(
         `domino-ai: expected ${np} player hands, received ${setup.hands.length}`,
       );
     }
     const self = knownPlayer ?? m._get_self();
-    if (!Number.isInteger(self) || self < 0 || self >= np) {
+    this.assertPlayerIndex(self, "knownPlayer");
+    this.assertPlayerIndex(setup.turn, "setup.turn");
+
+    const allHands = [...setup.hands, setup.boneyard];
+    let totalCount = 0;
+    for (let i = 0; i < allHands.length; i++) {
+      const { count, pieces } = allHands[i];
+      if (!Number.isInteger(count) || count < 0 || count > dcount) {
+        throw new Error(
+          `domino-ai: hand count must be an integer in [0, ${dcount}], received ${count}`,
+        );
+      }
+      totalCount += count;
+      for (const { piece } of pieces) {
+        this.assertPiece(piece);
+      }
+    }
+    if (totalCount > dcount) {
       throw new Error(
-        `domino-ai: knownPlayer must be an integer in [0, ${np - 1}], received ${self}`,
+        `domino-ai: total hand counts (${totalCount}) exceed domino set size (${dcount})`,
       );
     }
 
-    // replace game state cleanly so repeated initialize() calls never retain stale snake or hands
+    // build the replacement game completely before releasing the prior one
     const nextGamePtr = this.allocGame();
+    try {
+      allHands.forEach(({ count }, playerIndex) =>
+        m._set_hand_size(nextGamePtr, playerIndex, count),
+      );
+      const hands = m._get_hands(nextGamePtr);
+      for (const { piece, presence } of setup.hands[self].pieces) {
+        if (presence === "certain") {
+          m._collapse_piece(self, hands, piece.left, piece.right);
+        }
+      }
+      for (let player = 0; player < setup.hands.length; player++) {
+        if (player === self) continue;
+        for (const { piece, presence } of setup.hands[player].pieces) {
+          if (presence === "certain") {
+            m._collapse_piece(player, hands, piece.left, piece.right);
+          } else {
+            // possible piece outside self's hand: mark absent from self
+            m._absent_piece(self, hands, piece.left, piece.right);
+          }
+        }
+      }
+      const boneyard = m._get_boneyard();
+      for (const { piece, presence } of setup.boneyard.pieces) {
+        if (presence === "certain") {
+          m._collapse_piece(boneyard, hands, piece.left, piece.right);
+        }
+      }
+      m._emit_collapse(hands);
+      m._set_turn(nextGamePtr, setup.turn);
+    } catch (err) {
+      m._free_game(nextGamePtr);
+      throw err;
+    }
+
     m._free_game(prevGamePtr);
     this.gamePtr = nextGamePtr;
-
-    [...setup.hands, setup.boneyard].forEach(({ count }, playerIndex) =>
-      m._set_hand_size(nextGamePtr, playerIndex, count),
-    );
-    const hands = m._get_hands(nextGamePtr);
-    setup.hands[self].pieces.forEach(({ piece }) =>
-      m._collapse_piece(self, hands, piece.left, piece.right),
-    );
-    // assumes two players: opponent's known pieces are absent from the known player's hand
-    const opponent = (self + 1) % setup.hands.length;
-    setup.hands[opponent].pieces.forEach(({ piece }) =>
-      m._absent_piece(self, hands, piece.left, piece.right),
-    );
-    m._emit_collapse(hands);
-    m._set_turn(nextGamePtr, setup.turn);
+    this.stateVersion++;
   }
 
   playMove(move: Move): void {
     const gamePtr = this.requireGamePtr();
+    this.assertPiece(move.piece);
     this.withScratchMove((movePtr) => {
       const LEFT = this.module._get_LEFT();
       const RIGHT = this.module._get_RIGHT();
@@ -178,14 +263,17 @@ export class DominoEngineBase {
       );
       this.module._play_move_by_pointer(gamePtr, movePtr);
     });
+    this.stateVersion++;
   }
 
   pass(): void {
     this.module._pass(this.requireGamePtr());
+    this.stateVersion++;
   }
 
   perfectPick(piece: Piece): void {
     const gamePtr = this.requireGamePtr();
+    this.assertPiece(piece);
     this.withScratchMove((movePtr) => {
       const PERFECT_PICK = this.module._get_PERFECT_PICK();
       this.module._populate_move_from_components(
@@ -196,14 +284,25 @@ export class DominoEngineBase {
       );
       this.module._perfect_pick_by_pointer(gamePtr, movePtr);
     });
+    this.stateVersion++;
   }
 
   imperfectPick(count: number): void {
     const gamePtr = this.requireGamePtr();
+    const boneyardSize = this.module._get_hand_size(
+      gamePtr,
+      this.module._get_boneyard(),
+    );
+    if (!Number.isInteger(count) || count < 0 || count > boneyardSize) {
+      throw new Error(
+        `domino-ai: imperfectPick count must be an integer in [0, ${boneyardSize}], received ${count}`,
+      );
+    }
     this.withScratchMove((movePtr) => {
       this.module._populate_imperfect_picking_move(movePtr, count);
       this.module._imperfect_pick_by_pointer(gamePtr, movePtr);
     });
+    this.stateVersion++;
   }
 
   debugPrint(): void {
@@ -217,6 +316,15 @@ export class DominoEngineBase {
     const numberOfPlayablePickingMovesPtr = m._alloc_int();
     const playablePickingMovesArrPtr = m._alloc_max_move_arr();
     try {
+      this.assertNonZero(
+        cantPassPtr,
+        numberOfPlayingMovesPtr,
+        playingMovesArrPtr,
+        numberOfPickingMovesPtr,
+        pickingMovesArrPtr,
+        numberOfPlayablePickingMovesPtr,
+        playablePickingMovesArrPtr,
+      );
       m._print_game(gamePtr);
       m._get_playing_moves(
         gamePtr,
@@ -274,6 +382,7 @@ export class DominoEngineBase {
     }
   }
 
+  // clears any prior cancellation flag before starting a fresh single-depth search
   bestMove(depth: number): AiSearchResult {
     this.requireGamePtr();
     this.module._reset_fallback();
@@ -282,9 +391,9 @@ export class DominoEngineBase {
 
   private searchDepth(depth: number): AiSearchResult {
     const gamePtr = this.requireGamePtr();
-    if (!Number.isInteger(depth) || depth < 0) {
+    if (!Number.isInteger(depth) || depth < 1) {
       throw new Error(
-        `domino-ai: depth must be a non-negative integer, received ${depth}`,
+        `domino-ai: depth must be a positive integer, received ${depth}`,
       );
     }
     const m = this.module;
@@ -299,6 +408,14 @@ export class DominoEngineBase {
     const scorePtr = m._alloc_float();
     const numberOfExploredNodesPtr = m._alloc_int();
     try {
+      this.assertNonZero(
+        cantPassPtr,
+        numberOfPlayingMovesPtr,
+        playingMovesArrPtr,
+        movePtr,
+        scorePtr,
+        numberOfExploredNodesPtr,
+      );
       m._get_playing_moves(
         gamePtr,
         playingMovesArrPtr,
@@ -347,12 +464,14 @@ export class DominoEngineBase {
     }
   }
 
+  // clears any prior cancellation flag at start; throws if no legal playing moves exist
   async iterativeDeepening(
     onProgress: (
       progressInfo: IterativeDeepeningProgressInfo,
     ) => void | Promise<void>,
   ): Promise<void> {
     this.requireGamePtr();
+    const startVersion = this.stateVersion;
     this.module._reset_fallback();
     let currentDepth = 1;
     let lastNumberOfExploredNodes = 0;
@@ -368,6 +487,15 @@ export class DominoEngineBase {
         searchResult,
         depth: currentDepth,
       });
+      if (this.module._get_fallback()) {
+        this.module._reset_fallback();
+        await onProgress({ status: "interrupted" });
+        return;
+      }
+      if (this.stateVersion !== startVersion) {
+        await onProgress({ status: "interrupted" });
+        return;
+      }
       currentDepth++;
       lastNumberOfExploredNodes = currentNumberOfExploredNodes;
       currentNumberOfExploredNodes = searchResult.numberOfExploredNodes;
@@ -379,6 +507,7 @@ export class DominoEngineBase {
     if (this.gamePtr) {
       this.module._free_game(this.gamePtr);
       this.gamePtr = 0;
+      this.stateVersion++;
     }
   }
 
@@ -407,9 +536,17 @@ export function bindEngine(createModule: CreateModuleFn) {
   class DominoEngine extends DominoEngineBase {
     static async create(options: EngineOptions = {}): Promise<DominoEngine> {
       const moduleOptions: DominoModuleOptions = {
-        print: DEFAULT_PRINT,
-        ...options,
+        print: options.print ?? DEFAULT_PRINT,
       };
+      if (options.printErr !== undefined) {
+        moduleOptions.printErr = options.printErr;
+      }
+      if (options.locateFile !== undefined) {
+        moduleOptions.locateFile = options.locateFile;
+      }
+      if (options.wasmBinary !== undefined) {
+        moduleOptions.wasmBinary = options.wasmBinary;
+      }
       const module = await createModule(moduleOptions);
       return new DominoEngine(module);
     }

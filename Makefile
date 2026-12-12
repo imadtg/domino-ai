@@ -34,7 +34,7 @@ NATIVE_DEBUG_CFLAGS = -c -Wall -O0 -g $(NATIVE_DEBUG_SANITIZERS)
 NATIVE_DEBUG_LDFLAGS = -O0 -g $(NATIVE_DEBUG_SANITIZERS) -lm
 
 WASM_COMMON_CFLAGS = -c -Wall -sSHARED_MEMORY
-WASM_COMMON_LDFLAGS = -lm -sNO_EXIT_RUNTIME -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,wasmMemory,getValue,setValue -sNO_INVOKE_RUN -sEXPORT_ALL -sWASM_BIGINT -sENVIRONMENT=web,webview,worker,node -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sSHARED_MEMORY
+WASM_COMMON_LDFLAGS = -lm -sNO_EXIT_RUNTIME -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,wasmMemory,getValue,setValue -sNO_INVOKE_RUN -sEXPORT_ALL -sWASM_BIGINT -sENVIRONMENT=web,webview,worker -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sSHARED_MEMORY
 
 WASM_CFLAGS = $(WASM_COMMON_CFLAGS) -O3 -flto
 WASM_LDFLAGS = $(WASM_COMMON_LDFLAGS) -O3 -flto
@@ -80,10 +80,10 @@ $(WASM_TARGET): $(WASM_OBJECTS) | dist
 $(WASM_DEV_TARGET): $(WASM_DEV_OBJECTS) | dist/dev
 	$(WASM_CC) $(WASM_DEV_OBJECTS) $(WASM_DEV_LDFLAGS) -o $@
 
-$(ENGINE_TARGET): $(ENGINE_SOURCES) | dist
+$(ENGINE_TARGET): $(ENGINE_SOURCES) Makefile | dist
 	$(BUNDLER) src/entry.ts --outfile $@ --format esm --external "*.mjs"
 
-$(ENGINE_DEV_TARGET): $(ENGINE_SOURCES) | dist/dev
+$(ENGINE_DEV_TARGET): $(ENGINE_SOURCES) Makefile | dist/dev
 	$(BUNDLER) src/entry.ts --outfile $@ --format esm --external "*.mjs"
 
 dist:

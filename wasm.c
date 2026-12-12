@@ -150,13 +150,14 @@ void populate_imperfect_picking_move(Move *move, int amount){
 
 KEEPALIVE
 void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth, float *score, int *nodes){
-    if(n <= 0){
+    if(n <= 0 || depth < 1){
         *nodes = 0;
         *score = 0.0f;
         return;
     }
     float scores[n];
     *nodes = 0;
+    *score = 0.0f;
     // TODO: delegate choice of AI function and the skip flag to this wrapper's parameters instead of hardcoding them...
     Move best = best_move(game, moves, scores, n, depth, 1, nodes, expectiminimax);
     for(int i = 0; i < n; i++){
