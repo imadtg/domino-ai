@@ -50,7 +50,6 @@ export interface EngineOptions {
   print?: (...args: string[]) => void;
   printErr?: (...args: string[]) => void;
   locateFile?: (path: string, prefix: string) => string;
-  wasmBinary?: ArrayBuffer | Uint8Array;
 }
 
 export class DominoEngine {

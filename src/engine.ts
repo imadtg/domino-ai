@@ -56,7 +56,6 @@ export interface EngineOptions {
   print?: (...args: string[]) => void;
   printErr?: (...args: string[]) => void;
   locateFile?: (path: string, prefix: string) => string;
-  wasmBinary?: ArrayBuffer | Uint8Array;
 }
 
 const DEFAULT_PRINT = (...args: string[]) => {
@@ -543,9 +542,6 @@ export function bindEngine(createModule: CreateModuleFn) {
       }
       if (options.locateFile !== undefined) {
         moduleOptions.locateFile = options.locateFile;
-      }
-      if (options.wasmBinary !== undefined) {
-        moduleOptions.wasmBinary = options.wasmBinary;
       }
       const module = await createModule(moduleOptions);
       return new DominoEngine(module);

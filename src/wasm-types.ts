@@ -4,7 +4,6 @@ export interface DominoModuleOptions {
   print?: (...args: string[]) => void;
   printErr?: (...args: string[]) => void;
   locateFile?: (path: string, prefix: string) => string;
-  wasmBinary?: ArrayBuffer | Uint8Array;
   [key: string]: unknown;
 }
 
