@@ -30,7 +30,7 @@ engine.initialize({
 });
 ```
 
-Search with `bestMove(depth)` (or pass `Infinity` for an exact full-tree solve). `result.score` is the expected pip advantage for the side to move (`engine.turn`). Free WASM memory with `dispose()` when done:
+Search with `bestMove(depth)` (or pass `Infinity` for an unlimited-depth search). `result.score` is the expected pip advantage for the side to move (`engine.turn`). Free WASM memory with `dispose()` when done:
 
 ```ts
 const result = engine.bestMove(4);
