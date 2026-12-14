@@ -315,15 +315,15 @@ export async function createEngine(
           searchResult,
           depth: currentDepth,
         });
-        if (m._get_fallback()) {
-          m._reset_fallback();
-          await onProgress({ status: "interrupted" });
-          return;
-        }
         if (
           stateVersion !== startVersion ||
           searchVersion !== startSearchVersion
         ) {
+          await onProgress({ status: "interrupted" });
+          return;
+        }
+        if (m._get_fallback()) {
+          m._reset_fallback();
           await onProgress({ status: "interrupted" });
           return;
         }
