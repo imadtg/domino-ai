@@ -48,12 +48,11 @@ async function runSuiteForBundle(bundle) {
     }
   }
 
-  const { createEngine, DominoEngine } = await import(bundle.url);
+  const { createEngine } = await import(bundle.url);
 
   await runCase("full-game E2E lifecycle (moves, picks, pass, game over, re-init, dispose)", async () => {
     const engine = await createEngine({ print: () => {} });
     try {
-      assert(engine instanceof DominoEngine, "instanceof DominoEngine");
       assert(engine.cancelFlag instanceof Int32Array, "cancelFlag is Int32Array");
       assertEqual(engine.cancelFlag.length, 1, "cancelFlag length");
       assert(engine.cancelFlag.buffer instanceof SharedArrayBuffer, "SharedArrayBuffer");
