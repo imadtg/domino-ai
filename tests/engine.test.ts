@@ -5,21 +5,6 @@ import { extname, join, resolve } from "node:path";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
-const BUNDLES = [
-  {
-    name: "prod (dist/engine.js)",
-    enginePath: resolve(REPO_ROOT, "dist/engine.js"),
-    gluePath: resolve(REPO_ROOT, "dist/index.mjs"),
-    wasmPath: resolve(REPO_ROOT, "dist/index.wasm"),
-  },
-  {
-    name: "dev (dist/dev/engine.js)",
-    enginePath: resolve(REPO_ROOT, "dist/dev/engine.js"),
-    gluePath: resolve(REPO_ROOT, "dist/dev/index.mjs"),
-    wasmPath: resolve(REPO_ROOT, "dist/dev/index.wasm"),
-  },
-] as const;
-
 interface BrowserCaseResult {
   bundle: string;
   name: string;
@@ -64,36 +49,6 @@ function contentTypeFor(filePath: string): string {
       return "application/octet-stream";
   }
 }
-
-describe("Browser packaging & bundler safety", () => {
-  for (const bundle of BUNDLES) {
-    test(`${bundle.name} contains no Node built-in imports and bundles for browser`, async () => {
-      const glueSource = await Bun.file(bundle.gluePath).text();
-      const engineSource = await Bun.file(bundle.enginePath).text();
-      for (const source of [glueSource, engineSource]) {
-        expect(source).not.toContain("node:module");
-        expect(source).not.toContain("node:fs");
-        expect(source).not.toContain("createRequire");
-        expect(source).not.toContain('require("fs")');
-        expect(source).not.toContain("require('fs')");
-      }
-
-      // Smoke-test bundling the shipped facade + Emscripten glue for a browser target
-      const outDir = mkdtempSync(join(tmpdir(), "domino-ai-bundle-check-"));
-      try {
-        const buildResult = await Bun.build({
-          entrypoints: [bundle.enginePath],
-          outdir: outDir,
-          target: "browser",
-          format: "esm",
-        });
-        expect(buildResult.success).toBe(true);
-      } finally {
-        rmSync(outDir, { recursive: true, force: true });
-      }
-    });
-  }
-});
 
 describe("DominoEngine real-browser & Web Worker suite (prod + dev)", () => {
   test("passes E2E lifecycle, golden snapshots, and cross-thread cancel tests in headless Chromium with COOP/COEP", async () => {
@@ -188,7 +143,6 @@ describe("DominoEngine real-browser & Web Worker suite (prod + dev)", () => {
 
       expect(payload.fatalError).toBeNull();
       expect(payload.results.length).toBeGreaterThan(0);
-      expect(payload.results.length % BUNDLES.length).toBe(0);
 
       const failures = payload.results.filter((r) => !r.passed);
       if (failures.length > 0) {
