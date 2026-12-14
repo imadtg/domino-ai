@@ -6,9 +6,13 @@ Try it in the browser with [domino-vis](https://domino-vis.vercel.app) ([source]
 
 ## Usage
 
+Install the package:
+
 ```bash
 npm install domino-ai
 ```
+
+Create an engine instance and initialize a game. Each hand specifies its tile `count` plus any `knownPieces` or `absentPieces` (omitting `boneyard` fills it with the remaining tiles):
 
 ```ts
 import createEngine from "domino-ai";
@@ -19,16 +23,16 @@ engine.initialize({
   hands: [
     {
       count: 7,
-      knownPieces: [
-        { left: 6, right: 6 },
-        // ...remaining pieces in your hand
-      ],
+      knownPieces: [{ left: 6, right: 6 } /* ...remaining pieces in your hand */],
     },
     { count: 7 },
   ],
 });
+```
 
-// result.score is from the side-to-move's perspective (positive favors engine.turn)
+Search with `bestMove(depth)` (or pass `Infinity` for an exact full-tree solve). `result.score` is the expected pip advantage for the side to move (`engine.turn`). Free WASM memory with `dispose()` when done:
+
+```ts
 const result = engine.bestMove(4);
 if (result.status === "success") {
   engine.playMove(result.bestMove);
@@ -37,9 +41,19 @@ if (result.status === "success") {
 engine.dispose();
 ```
 
-### Browser Requirements (`SharedArrayBuffer`)
+### Iterative Deepening & Web Workers
 
-The WASM module uses shared linear memory so searches in a Web Worker can be interrupted from another thread via `Atomics.store(engine.cancelFlag, 0, 1)` (see [tests/cancel-worker.mjs](tests/cancel-worker.mjs) for a minimal Worker example). Pages loading the engine must serve cross-origin isolation headers:
+Use `iterativeDeepening(onProgress)` to stream deeper search results progressively. Because the WASM module uses `SharedArrayBuffer`, another thread can interrupt an ongoing search immediately with `Atomics.store(engine.cancelFlag, 0, 1)` (see [tests/cancel-worker.mjs](tests/cancel-worker.mjs) for a full Web Worker example):
+
+```ts
+await engine.iterativeDeepening((progress) => {
+  if (progress.status === "ongoing") {
+    console.log(progress.depth, progress.searchResult.bestMove, progress.searchResult.score);
+  }
+});
+```
+
+Pages loading the engine in browsers must serve cross-origin isolation headers for `SharedArrayBuffer`:
 
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Embedder-Policy: require-corp`
