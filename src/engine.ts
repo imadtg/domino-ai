@@ -52,10 +52,9 @@ export interface DominoEngine {
   readonly cancelFlag: Int32Array;
   readonly numberOfPlayers: number;
   readonly pips: number;
-  readonly selfPlayer: number;
-  readonly boneyardIndex: number;
   readonly turn: number;
   readonly isOver: boolean;
+  readonly boneyardSize: number;
 
   handSize(player: number): number;
   cancelSearch(): void;
@@ -153,6 +152,9 @@ export async function createEngine(
         return { status: "aborted" };
       }
       const RIGHT = m._get_RIGHT();
+      const rawScore = m._deref_float(scorePtr);
+      const score =
+        rawScore === 0 ? 0 : m._get_turn(gamePtr) === 0 ? -rawScore : rawScore;
       return {
         status: "success",
         bestMove: {
@@ -162,7 +164,7 @@ export async function createEngine(
           },
           side: m._get_type_of_move(movePtr) === RIGHT ? "right" : "left",
         },
-        score: m._deref_float(scorePtr),
+        score,
         numberOfExploredNodes: m._deref_int(numberOfExploredNodesPtr),
       };
     } finally {
@@ -191,20 +193,16 @@ export async function createEngine(
       return m._get_pips();
     },
 
-    get selfPlayer(): number {
-      return m._get_self();
-    },
-
-    get boneyardIndex(): number {
-      return m._get_boneyard();
-    },
-
     get turn(): number {
       return m._get_turn(gamePtr);
     },
 
     get isOver(): boolean {
       return m._over(gamePtr) !== 0;
+    },
+
+    get boneyardSize(): number {
+      return m._get_hand_size(gamePtr, m._get_boneyard());
     },
 
     handSize(player: number): number {

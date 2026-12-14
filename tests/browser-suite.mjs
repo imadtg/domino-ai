@@ -68,14 +68,12 @@ async function runSuiteForBundle(bundle) {
       assert(engine.cancelFlag instanceof Int32Array, "cancelFlag is Int32Array");
       assertEqual(engine.cancelFlag.length, 1, "cancelFlag length");
       assert(engine.cancelFlag.buffer instanceof SharedArrayBuffer, "SharedArrayBuffer");
-      assertEqual(engine.selfPlayer, 1, "selfPlayer");
-      assertEqual(engine.boneyardIndex, 2, "boneyardIndex");
 
       engine.initialize({
         turn: 1,
         hands: [{ count: 7 }, { count: 7, knownPieces: SELF_HAND }],
       });
-      assertEqual(engine.handSize(engine.boneyardIndex), 14, "default boneyard");
+      assertEqual(engine.boneyardSize, 14, "default boneyard");
 
       const first = engine.bestMove(3);
       assertEqual(first.status, "success", "opening bestMove");
@@ -87,13 +85,13 @@ async function runSuiteForBundle(bundle) {
       assertEqual(engine.handSize(0), 7, "opp hand unchanged after imperfectPick(0)");
       engine.imperfectPick(2);
       assertEqual(engine.handSize(0), 9, "opp hand after imperfectPick");
-      assertEqual(engine.handSize(engine.boneyardIndex), 12, "boneyard after imperfectPick");
+      assertEqual(engine.boneyardSize, 12, "boneyard after imperfectPick");
       engine.pass();
       assertEqual(engine.turn, 1, "turn switched back to self");
 
       engine.perfectPick({ left: 0, right: 0 });
       assertEqual(engine.handSize(1), 7, "self hand after perfectPick");
-      assertEqual(engine.handSize(engine.boneyardIndex), 11, "boneyard after perfectPick");
+      assertEqual(engine.boneyardSize, 11, "boneyard after perfectPick");
 
       // Re-init cleanly with absentPieces into a 1-tile finish playing on the right side
       engine.initialize({
@@ -130,7 +128,7 @@ async function runSuiteForBundle(bundle) {
   await runCase("golden position snapshots (opening, mid-game pick, exact domino-out & blocked endgames)", async () => {
     const engine = await createEngine();
     try {
-      // 1. Opening 7/7 hand at depth 3
+      // 1. Opening 7/7 hand at depth 3 (+ verify 0 <-> 1 player symmetry)
       engine.initialize({
         turn: 1,
         hands: [{ count: 7 }, { count: 7, knownPieces: SELF_HAND }],
@@ -140,6 +138,16 @@ async function runSuiteForBundle(bundle) {
       assertMove(opening.bestMove, { piece: { left: 6, right: 6 }, side: "left" }, "opening move");
       assert(Math.abs(opening.score - 8.269225) < 1e-4, `opening score: ${opening.score}`);
       assertEqual(opening.numberOfExploredNodes, 244, "opening nodes");
+
+      engine.initialize({
+        turn: 0,
+        hands: [{ count: 7, knownPieces: SELF_HAND }, { count: 7 }],
+      });
+      const mirrored = engine.bestMove(3);
+      assertEqual(mirrored.status, "success", "mirrored opening status");
+      assertMove(mirrored.bestMove, opening.bestMove, "mirrored opening move");
+      assert(Math.abs(mirrored.score - opening.score) < 1e-4, `mirrored score: ${mirrored.score}`);
+      assertEqual(mirrored.numberOfExploredNodes, opening.numberOfExploredNodes, "mirrored nodes");
 
       // 2. Mid-game position with active boneyard at depth 3 (plays on right)
       engine.initialize({

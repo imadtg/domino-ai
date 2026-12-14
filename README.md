@@ -15,19 +15,20 @@ import createEngine from "domino-ai";
 
 const engine = await createEngine();
 engine.initialize({
-  turn: engine.selfPlayer,
+  turn: 0,
   hands: [
-    { count: 7 },
     {
       count: 7,
       knownPieces: [
         { left: 6, right: 6 },
-        // ...remaining pieces in self's hand
+        // ...remaining pieces in your hand
       ],
     },
+    { count: 7 },
   ],
 });
 
+// result.score is from the side-to-move's perspective (positive favors engine.turn)
 const result = engine.bestMove(4);
 if (result.status === "success") {
   engine.playMove(result.bestMove);

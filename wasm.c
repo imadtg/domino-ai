@@ -21,11 +21,6 @@ int get_pips(){
 }
 
 KEEPALIVE
-int get_self(){
-    return SELF;
-}
-
-KEEPALIVE
 int get_boneyard(){
     return BONEYARD;
 }
