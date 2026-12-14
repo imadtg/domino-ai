@@ -197,7 +197,7 @@ float minimax(Game *g, int depth, int skip, int *nodes){
     (*nodes)++;
     if(over(g))
         return endgame_evaluation(g);
-    if(depth <= 0)
+    if(depth == 0)
         return heuristic_evaluation(g);
     int n, cant_pass, pc = g->pass_counter;
     Move moves[MAX_NUM_PLY_MOVE];
@@ -241,7 +241,7 @@ float expectiminimax(Game *g, int depth, int skip, int *nodes){
     (*nodes)++;
     if(over(g))
         return endgame_evaluation(g);
-    if(depth <= 0)
+    if(depth == 0)
         return heuristic_evaluation(g);
     int n, cant_pass, pc = g->pass_counter;
     Move moves[MAX_NUM_PLY_MOVE];
@@ -282,7 +282,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int skip
         scores = dummy_scores;
     if(nodes == NULL)
         nodes = &dummy_nodes;
-    Move best_move = moves[0];
+    Move best_move;
     int pc = g->pass_counter;
     Hands anchor = g->hands;
     float best_score, score;

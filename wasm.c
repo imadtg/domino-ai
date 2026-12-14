@@ -150,7 +150,7 @@ void populate_imperfect_picking_move(Move *move, int amount){
 
 KEEPALIVE
 void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth, float *score, int *nodes){
-    if(n <= 0 || depth < 1){
+    if(n <= 0){
         *nodes = 0;
         *score = 0.0f;
         return;

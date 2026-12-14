@@ -319,9 +319,9 @@ export class DominoEngineBase {
       gamePtr,
       this.module._get_boneyard(),
     );
-    if (!Number.isInteger(count) || count < 1 || count > boneyardSize) {
+    if (!Number.isInteger(count) || count < 0 || count > boneyardSize) {
       throw new Error(
-        `domino-ai: imperfectPick count must be an integer in [1, ${boneyardSize}], received ${count}`,
+        `domino-ai: imperfectPick count must be an integer in [0, ${boneyardSize}], received ${count}`,
       );
     }
     this.withScratchMove((movePtr) => {
@@ -417,11 +417,12 @@ export class DominoEngineBase {
 
   private searchDepth(depth: number): AiSearchResult {
     const gamePtr = this.requireGamePtr();
-    if (!Number.isInteger(depth) || depth < 1) {
+    if (depth !== Number.POSITIVE_INFINITY && (!Number.isInteger(depth) || depth < 1)) {
       throw new Error(
-        `domino-ai: depth must be a positive integer, received ${depth}`,
+        `domino-ai: depth must be a positive integer or Infinity, received ${depth}`,
       );
     }
+    const cDepth = depth === Number.POSITIVE_INFINITY ? -1 : depth;
     const m = this.module;
     if (m._get_fallback()) {
       m._reset_fallback();
@@ -457,7 +458,7 @@ export class DominoEngineBase {
         movePtr,
         playingMovesArrPtr,
         numberOfPlayingMoves,
-        depth,
+        cDepth,
         scorePtr,
         numberOfExploredNodesPtr,
       );
@@ -562,14 +563,9 @@ export function bindEngine(createModule: CreateModuleFn) {
   class DominoEngine extends DominoEngineBase {
     static async create(options: EngineOptions = {}): Promise<DominoEngine> {
       const moduleOptions: DominoModuleOptions = {
-        print: options.print ?? DEFAULT_PRINT,
+        print: DEFAULT_PRINT,
+        ...options,
       };
-      if (options.printErr !== undefined) {
-        moduleOptions.printErr = options.printErr;
-      }
-      if (options.locateFile !== undefined) {
-        moduleOptions.locateFile = options.locateFile;
-      }
       const module = await createModule(moduleOptions);
       return new DominoEngine(module);
     }

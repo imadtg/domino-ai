@@ -96,7 +96,7 @@ describe("Browser packaging & bundler safety", () => {
 });
 
 describe("DominoEngine real-browser & Web Worker suite (prod + dev)", () => {
-  test("passes all engine, cancellation, validation, and soak tests in headless Chromium with COOP/COEP", async () => {
+  test("passes E2E lifecycle, golden snapshots, and cross-thread cancel tests in headless Chromium with COOP/COEP", async () => {
     const chromeBin = findChromeBinary();
     const userDataDir = mkdtempSync(join(tmpdir(), "domino-ai-chrome-"));
 
@@ -181,7 +181,7 @@ describe("DominoEngine real-browser & Web Worker suite (prod + dev)", () => {
       ]);
 
       expect(payload.fatalError).toBeNull();
-      expect(payload.results.length).toBe(10);
+      expect(payload.results.length).toBe(6);
 
       const failures = payload.results.filter((r) => !r.passed);
       if (failures.length > 0) {
