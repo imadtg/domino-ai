@@ -75,12 +75,13 @@ export interface DominoEngine {
 export async function createEngine(
   options: EngineOptions = {},
 ): Promise<DominoEngine> {
-  const m = await createModule(options);
+  const m = await createModule({ ...options });
 
   m._init_fact();
   const fallbackAddr = m._get_fallback_ptr();
   let gamePtr = allocGame();
   let stateVersion = 0;
+  let searchVersion = 0;
 
   function allocGame(): number {
     const ptr = m._alloc_game();
@@ -224,6 +225,7 @@ export async function createEngine(
 
       m._free_game(gamePtr);
       gamePtr = allocGame();
+      stateVersion++;
 
       allHands.forEach(({ count }, playerIndex) =>
         m._set_hand_size(gamePtr, playerIndex, count),
@@ -239,7 +241,6 @@ export async function createEngine(
       }
       m._emit_collapse(hands);
       m._set_turn(gamePtr, setup.turn);
-      stateVersion++;
     },
 
     playMove(move: Move): void {
@@ -286,6 +287,7 @@ export async function createEngine(
 
     // clears any prior cancellation flag before starting a fresh single-depth search
     bestMove(depth: number): AiSearchResult {
+      searchVersion++;
       m._reset_fallback();
       return searchDepth(depth);
     },
@@ -297,6 +299,7 @@ export async function createEngine(
       ) => void | Promise<void>,
     ): Promise<void> {
       const startVersion = stateVersion;
+      const startSearchVersion = ++searchVersion;
       m._reset_fallback();
       let currentDepth = 1;
       let lastNumberOfExploredNodes = 0;
@@ -317,7 +320,10 @@ export async function createEngine(
           await onProgress({ status: "interrupted" });
           return;
         }
-        if (stateVersion !== startVersion) {
+        if (
+          stateVersion !== startVersion ||
+          searchVersion !== startSearchVersion
+        ) {
           await onProgress({ status: "interrupted" });
           return;
         }

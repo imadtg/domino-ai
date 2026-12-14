@@ -124,12 +124,13 @@ describe("DominoEngine real-browser & Web Worker suite (prod + dev)", () => {
     ];
     const proc = Bun.spawn(chromeArgs, { stdout: "pipe", stderr: "pipe" });
     const stderrPromise = new Response(proc.stderr).text();
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     try {
       const payload = await Promise.race([
         resultsPromise,
-        new Promise<never>((_, reject) =>
-          setTimeout(async () => {
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(async () => {
             proc.kill();
             const stderr = (await stderrPromise).trim();
             reject(
@@ -137,8 +138,8 @@ describe("DominoEngine real-browser & Web Worker suite (prod + dev)", () => {
                 `Headless Chromium test suite timed out${stderr ? `\n\nChrome stderr:\n${stderr}` : ""}`,
               ),
             );
-          }, 30_000),
-        ),
+          }, 30_000);
+        }),
       ]);
 
       expect(payload.fatalError).toBeNull();
@@ -152,6 +153,7 @@ describe("DominoEngine real-browser & Web Worker suite (prod + dev)", () => {
         throw new Error(`Browser WASM tests failed:\n\n${report}`);
       }
     } finally {
+      clearTimeout(timeoutId);
       proc.kill();
       await proc.exited;
       server.stop(true);
