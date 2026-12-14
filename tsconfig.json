@@ -3,11 +3,12 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "rootDirs": ["src", "dist"],
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["src/**/*.ts", "src/**/*.d.mts", "tests/**/*.ts", "index.d.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

@@ -1,8 +1,4 @@
-import type {
-  CreateModuleFn,
-  DominoAiModule,
-  DominoModuleOptions,
-} from "./wasm-types.ts";
+import createModule, { type MainModule } from "./index.mjs";
 
 export interface Piece {
   left: number;
@@ -56,36 +52,50 @@ const DEFAULT_PRINT = (...args: string[]) => {
   console.log(args.join(" "));
 };
 
-export class DominoEngineBase {
-  private module: DominoAiModule;
-  private gamePtr: number;
-  private fallbackAddr: number;
-  private stateVersion = 0;
+export class DominoEngine {
+  #module: MainModule;
+  #print: (...args: string[]) => void;
+  #gamePtr: number;
+  #fallbackAddr: number;
+  #stateVersion = 0;
 
-  protected constructor(module: DominoAiModule) {
-    this.module = module;
-    this.module._init_fact();
-    this.fallbackAddr = this.module._get_fallback_ptr();
-    this.gamePtr = this.allocGame();
+  private constructor(
+    module: MainModule,
+    print: (...args: string[]) => void,
+  ) {
+    this.#module = module;
+    this.#print = print;
+    this.#module._init_fact();
+    this.#fallbackAddr = this.#module._get_fallback_ptr();
+    this.#gamePtr = this.#allocGame();
   }
 
-  private allocGame(): number {
-    const gamePtr = this.module._alloc_game();
+  static async create(options: EngineOptions = {}): Promise<DominoEngine> {
+    const print = options.print ?? DEFAULT_PRINT;
+    const module = await createModule({
+      print,
+      ...options,
+    });
+    return new DominoEngine(module, print);
+  }
+
+  #allocGame(): number {
+    const gamePtr = this.#module._alloc_game();
     if (!gamePtr) {
       throw new Error("domino-ai: failed to allocate game state");
     }
-    this.module._init_game(gamePtr);
+    this.#module._init_game(gamePtr);
     return gamePtr;
   }
 
-  private requireGamePtr(): number {
-    if (!this.gamePtr) {
+  #requireGamePtr(): number {
+    if (!this.#gamePtr) {
       throw new Error("domino-ai: engine has been disposed");
     }
-    return this.gamePtr;
+    return this.#gamePtr;
   }
 
-  private assertNonZero(...ptrs: number[]): void {
+  #assertNonZero(...ptrs: number[]): void {
     for (const ptr of ptrs) {
       if (!ptr) {
         throw new Error("domino-ai: failed to allocate WASM scratch memory");
@@ -93,8 +103,8 @@ export class DominoEngineBase {
     }
   }
 
-  private assertPiece(piece: Piece): void {
-    const pips = this.module._get_pips();
+  #assertPiece(piece: Piece): void {
+    const pips = this.#module._get_pips();
     if (
       !Number.isInteger(piece.left) ||
       !Number.isInteger(piece.right) ||
@@ -109,17 +119,17 @@ export class DominoEngineBase {
     }
   }
 
-  private pieceKey(piece: Piece, pips: number): number {
+  #pieceKey(piece: Piece, pips: number): number {
     return (
       Math.min(piece.left, piece.right) * pips +
       Math.max(piece.left, piece.right)
     );
   }
 
-  private assertPlayerIndex(
+  #assertPlayerIndex(
     player: number,
     label: string,
-    maxInclusive = this.module._get_number_of_players() - 1,
+    maxInclusive = this.#module._get_number_of_players() - 1,
   ): void {
     if (!Number.isInteger(player) || player < 0 || player > maxInclusive) {
       throw new Error(
@@ -129,52 +139,58 @@ export class DominoEngineBase {
   }
 
   get sharedMemory(): SharedArrayBuffer {
-    return this.module.wasmMemory.buffer;
+    const buffer = this.#module.wasmMemory?.buffer;
+    if (!(buffer instanceof SharedArrayBuffer)) {
+      throw new Error(
+        "domino-ai: WASM module was not initialized with SharedArrayBuffer",
+      );
+    }
+    return buffer;
   }
 
   // byte address of the cancellation flag inside shared memory, for cross-thread Atomics.store
   get fallbackFlagAddress(): number {
-    return this.fallbackAddr;
+    return this.#fallbackAddr;
   }
 
   get numberOfPlayers(): number {
-    return this.module._get_number_of_players();
+    return this.#module._get_number_of_players();
   }
 
   get pips(): number {
-    return this.module._get_pips();
+    return this.#module._get_pips();
   }
 
   get selfPlayer(): number {
-    return this.module._get_self();
+    return this.#module._get_self();
   }
 
   get boneyardIndex(): number {
-    return this.module._get_boneyard();
+    return this.#module._get_boneyard();
   }
 
   get turn(): number {
-    return this.module._get_turn(this.requireGamePtr());
+    return this.#module._get_turn(this.#requireGamePtr());
   }
 
   get isOver(): boolean {
-    return this.module._over(this.requireGamePtr()) !== 0;
+    return this.#module._over(this.#requireGamePtr()) !== 0;
   }
 
   handSize(player: number): number {
-    const gamePtr = this.requireGamePtr();
-    this.assertPlayerIndex(player, "player", this.module._get_boneyard());
-    return this.module._get_hand_size(gamePtr, player);
+    const gamePtr = this.#requireGamePtr();
+    this.#assertPlayerIndex(player, "player", this.#module._get_boneyard());
+    return this.#module._get_hand_size(gamePtr, player);
   }
 
   cancelSearch(): void {
     const flag = new Int32Array(this.sharedMemory);
-    Atomics.store(flag, this.fallbackAddr >>> 2, 1);
+    Atomics.store(flag, this.#fallbackAddr >>> 2, 1);
   }
 
   initialize(setup: GameSetup): void {
-    const prevGamePtr = this.requireGamePtr();
-    const m = this.module;
+    const prevGamePtr = this.#requireGamePtr();
+    const m = this.#module;
     const np = m._get_number_of_players();
     const pips = m._get_pips();
     const dcount = (pips * (pips + 1)) / 2;
@@ -184,7 +200,7 @@ export class DominoEngineBase {
         `domino-ai: expected ${np} player hands, received ${setup.hands.length}`,
       );
     }
-    this.assertPlayerIndex(setup.turn, "setup.turn");
+    this.#assertPlayerIndex(setup.turn, "setup.turn");
 
     let playersTotal = 0;
     for (const hand of setup.hands) {
@@ -222,8 +238,8 @@ export class DominoEngineBase {
       const { count, knownPieces = [], absentPieces = [] } = allHands[i];
       const handKnown = new Set<number>();
       for (const piece of knownPieces) {
-        this.assertPiece(piece);
-        const key = this.pieceKey(piece, pips);
+        this.#assertPiece(piece);
+        const key = this.#pieceKey(piece, pips);
         if (seenKnown.has(key)) {
           throw new Error(
             `domino-ai: duplicate known piece [${piece.left}|${piece.right}] in setup`,
@@ -238,8 +254,8 @@ export class DominoEngineBase {
         );
       }
       for (const piece of absentPieces) {
-        this.assertPiece(piece);
-        const key = this.pieceKey(piece, pips);
+        this.#assertPiece(piece);
+        const key = this.#pieceKey(piece, pips);
         if (handKnown.has(key)) {
           throw new Error(
             `domino-ai: piece [${piece.left}|${piece.right}] cannot be both known and absent in hand ${i}`,
@@ -249,7 +265,7 @@ export class DominoEngineBase {
     }
 
     // build the replacement game completely before releasing the prior one
-    const nextGamePtr = this.allocGame();
+    const nextGamePtr = this.#allocGame();
     try {
       allHands.forEach(({ count }, playerIndex) =>
         m._set_hand_size(nextGamePtr, playerIndex, count),
@@ -271,69 +287,69 @@ export class DominoEngineBase {
     }
 
     m._free_game(prevGamePtr);
-    this.gamePtr = nextGamePtr;
-    this.stateVersion++;
+    this.#gamePtr = nextGamePtr;
+    this.#stateVersion++;
   }
 
   playMove(move: Move): void {
-    const gamePtr = this.requireGamePtr();
-    this.assertPiece(move.piece);
-    this.withScratchMove((movePtr) => {
-      const LEFT = this.module._get_LEFT();
-      const RIGHT = this.module._get_RIGHT();
-      this.module._populate_move_from_components(
+    const gamePtr = this.#requireGamePtr();
+    this.#assertPiece(move.piece);
+    this.#withScratchMove((movePtr) => {
+      const LEFT = this.#module._get_LEFT();
+      const RIGHT = this.#module._get_RIGHT();
+      this.#module._populate_move_from_components(
         movePtr,
         move.side === "right" ? RIGHT : LEFT,
         move.piece.left,
         move.piece.right,
       );
-      this.module._play_move_by_pointer(gamePtr, movePtr);
+      this.#module._play_move_by_pointer(gamePtr, movePtr);
     });
-    this.stateVersion++;
+    this.#stateVersion++;
   }
 
   pass(): void {
-    this.module._pass(this.requireGamePtr());
-    this.stateVersion++;
+    this.#module._pass(this.#requireGamePtr());
+    this.#stateVersion++;
   }
 
   perfectPick(piece: Piece): void {
-    const gamePtr = this.requireGamePtr();
-    this.assertPiece(piece);
-    this.withScratchMove((movePtr) => {
-      const PERFECT_PICK = this.module._get_PERFECT_PICK();
-      this.module._populate_move_from_components(
+    const gamePtr = this.#requireGamePtr();
+    this.#assertPiece(piece);
+    this.#withScratchMove((movePtr) => {
+      const PERFECT_PICK = this.#module._get_PERFECT_PICK();
+      this.#module._populate_move_from_components(
         movePtr,
         PERFECT_PICK,
         piece.left,
         piece.right,
       );
-      this.module._perfect_pick_by_pointer(gamePtr, movePtr);
+      this.#module._perfect_pick_by_pointer(gamePtr, movePtr);
     });
-    this.stateVersion++;
+    this.#stateVersion++;
   }
 
   imperfectPick(count: number): void {
-    const gamePtr = this.requireGamePtr();
-    const boneyardSize = this.module._get_hand_size(
+    const gamePtr = this.#requireGamePtr();
+    const boneyardSize = this.#module._get_hand_size(
       gamePtr,
-      this.module._get_boneyard(),
+      this.#module._get_boneyard(),
     );
     if (!Number.isInteger(count) || count < 0 || count > boneyardSize) {
       throw new Error(
         `domino-ai: imperfectPick count must be an integer in [0, ${boneyardSize}], received ${count}`,
       );
     }
-    this.withScratchMove((movePtr) => {
-      this.module._populate_imperfect_picking_move(movePtr, count);
-      this.module._imperfect_pick_by_pointer(gamePtr, movePtr);
+    this.#withScratchMove((movePtr) => {
+      this.#module._populate_imperfect_picking_move(movePtr, count);
+      this.#module._imperfect_pick_by_pointer(gamePtr, movePtr);
     });
-    this.stateVersion++;
+    this.#stateVersion++;
   }
 
   debugPrint(): void {
-    const gamePtr = this.requireGamePtr();
-    const m = this.module;
+    const gamePtr = this.#requireGamePtr();
+    const m = this.#module;
     const cantPassPtr = m._alloc_int();
     const numberOfPlayingMovesPtr = m._alloc_int();
     const playingMovesArrPtr = m._alloc_max_move_arr();
@@ -342,7 +358,7 @@ export class DominoEngineBase {
     const numberOfPlayablePickingMovesPtr = m._alloc_int();
     const playablePickingMovesArrPtr = m._alloc_max_move_arr();
     try {
-      this.assertNonZero(
+      this.#assertNonZero(
         cantPassPtr,
         numberOfPlayingMovesPtr,
         playingMovesArrPtr,
@@ -360,7 +376,7 @@ export class DominoEngineBase {
       );
       const numberOfPlayingMoves = m._deref_int(numberOfPlayingMovesPtr);
       m._print_playing_moves(playingMovesArrPtr, numberOfPlayingMoves);
-      m.print(`${numberOfPlayingMoves} moves`);
+      this.#print(`${numberOfPlayingMoves} moves`);
       m._get_playable_perfect_picking_moves(
         gamePtr,
         playablePickingMovesArrPtr,
@@ -384,19 +400,19 @@ export class DominoEngineBase {
         playablePickingMovesArrPtr,
         numberOfPlayablePickingMoves,
       );
-      m.print(`pass prob = ${passProbability}`);
+      this.#print(`pass prob = ${passProbability}`);
       const unplayablePickProbability =
         m._pick_unplayable_domino_probability_from_moves(
           gamePtr,
           playablePickingMovesArrPtr,
           numberOfPlayablePickingMoves,
         );
-      m.print(`unplayable pick prob = ${unplayablePickProbability}`);
+      this.#print(`unplayable pick prob = ${unplayablePickProbability}`);
       if (m._deref_int(cantPassPtr)) {
-        m.print("cant pass");
+        this.#print("cant pass");
       }
     } finally {
-      this.freeAll(
+      this.#freeAll(
         cantPassPtr,
         numberOfPlayingMovesPtr,
         playingMovesArrPtr,
@@ -410,20 +426,23 @@ export class DominoEngineBase {
 
   // clears any prior cancellation flag before starting a fresh single-depth search
   bestMove(depth: number): AiSearchResult {
-    this.requireGamePtr();
-    this.module._reset_fallback();
-    return this.searchDepth(depth);
+    this.#requireGamePtr();
+    this.#module._reset_fallback();
+    return this.#searchDepth(depth);
   }
 
-  private searchDepth(depth: number): AiSearchResult {
-    const gamePtr = this.requireGamePtr();
-    if (depth !== Number.POSITIVE_INFINITY && (!Number.isInteger(depth) || depth < 1)) {
+  #searchDepth(depth: number): AiSearchResult {
+    const gamePtr = this.#requireGamePtr();
+    if (
+      depth !== Number.POSITIVE_INFINITY &&
+      (!Number.isInteger(depth) || depth < 1)
+    ) {
       throw new Error(
         `domino-ai: depth must be a positive integer or Infinity, received ${depth}`,
       );
     }
     const cDepth = depth === Number.POSITIVE_INFINITY ? -1 : depth;
-    const m = this.module;
+    const m = this.#module;
     if (m._get_fallback()) {
       m._reset_fallback();
       return { status: "aborted" };
@@ -435,7 +454,7 @@ export class DominoEngineBase {
     const scorePtr = m._alloc_float();
     const numberOfExploredNodesPtr = m._alloc_int();
     try {
-      this.assertNonZero(
+      this.#assertNonZero(
         cantPassPtr,
         numberOfPlayingMovesPtr,
         playingMovesArrPtr,
@@ -480,7 +499,7 @@ export class DominoEngineBase {
         numberOfExploredNodes: m._deref_int(numberOfExploredNodesPtr),
       };
     } finally {
-      this.freeAll(
+      this.#freeAll(
         cantPassPtr,
         numberOfPlayingMovesPtr,
         playingMovesArrPtr,
@@ -497,14 +516,14 @@ export class DominoEngineBase {
       progressInfo: IterativeDeepeningProgressInfo,
     ) => void | Promise<void>,
   ): Promise<void> {
-    this.requireGamePtr();
-    const startVersion = this.stateVersion;
-    this.module._reset_fallback();
+    this.#requireGamePtr();
+    const startVersion = this.#stateVersion;
+    this.#module._reset_fallback();
     let currentDepth = 1;
     let lastNumberOfExploredNodes = 0;
     let currentNumberOfExploredNodes = 0;
     do {
-      const searchResult = this.searchDepth(currentDepth);
+      const searchResult = this.#searchDepth(currentDepth);
       if (searchResult.status === "aborted") {
         await onProgress({ status: "interrupted" });
         return;
@@ -514,12 +533,12 @@ export class DominoEngineBase {
         searchResult,
         depth: currentDepth,
       });
-      if (this.module._get_fallback()) {
-        this.module._reset_fallback();
+      if (this.#module._get_fallback()) {
+        this.#module._reset_fallback();
         await onProgress({ status: "interrupted" });
         return;
       }
-      if (this.stateVersion !== startVersion) {
+      if (this.#stateVersion !== startVersion) {
         await onProgress({ status: "interrupted" });
         return;
       }
@@ -531,49 +550,38 @@ export class DominoEngineBase {
   }
 
   dispose(): void {
-    if (this.gamePtr) {
-      this.module._free_game(this.gamePtr);
-      this.gamePtr = 0;
-      this.stateVersion++;
+    if (this.#gamePtr) {
+      this.#module._free_game(this.#gamePtr);
+      this.#gamePtr = 0;
+      this.#stateVersion++;
     }
   }
 
-  private withScratchMove(fn: (movePtr: number) => void): void {
-    const movePtr = this.module._alloc_move();
+  #withScratchMove(fn: (movePtr: number) => void): void {
+    const movePtr = this.#module._alloc_move();
     if (!movePtr) {
       throw new Error("domino-ai: failed to allocate move");
     }
     try {
       fn(movePtr);
     } finally {
-      this.freeAll(movePtr);
+      this.#freeAll(movePtr);
     }
   }
 
-  private freeAll(...ptrs: number[]): void {
+  #freeAll(...ptrs: number[]): void {
     for (const ptr of ptrs) {
       if (ptr) {
-        this.module._free_ptr(ptr);
+        this.#module._free_ptr(ptr);
       }
     }
   }
 }
 
-export function bindEngine(createModule: CreateModuleFn) {
-  class DominoEngine extends DominoEngineBase {
-    static async create(options: EngineOptions = {}): Promise<DominoEngine> {
-      const moduleOptions: DominoModuleOptions = {
-        print: DEFAULT_PRINT,
-        ...options,
-      };
-      const module = await createModule(moduleOptions);
-      return new DominoEngine(module);
-    }
-  }
-
-  function createEngine(options: EngineOptions = {}): Promise<DominoEngine> {
-    return DominoEngine.create(options);
-  }
-
-  return { DominoEngine, createEngine };
+export function createEngine(
+  options: EngineOptions = {},
+): Promise<DominoEngine> {
+  return DominoEngine.create(options);
 }
+
+export default createEngine;
