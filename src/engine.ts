@@ -138,19 +138,15 @@ export class DominoEngine {
     }
   }
 
-  get sharedMemory(): SharedArrayBuffer {
+  // 1-element Int32Array view over shared memory for cross-thread Atomics.store(cancelFlag, 0, 1)
+  get cancelFlag(): Int32Array {
     const buffer = this.#module.wasmMemory?.buffer;
     if (!(buffer instanceof SharedArrayBuffer)) {
       throw new Error(
         "domino-ai: WASM module was not initialized with SharedArrayBuffer",
       );
     }
-    return buffer;
-  }
-
-  // byte address of the cancellation flag inside shared memory, for cross-thread Atomics.store
-  get fallbackFlagAddress(): number {
-    return this.#fallbackAddr;
+    return new Int32Array(buffer, this.#fallbackAddr, 1);
   }
 
   get numberOfPlayers(): number {
@@ -184,8 +180,7 @@ export class DominoEngine {
   }
 
   cancelSearch(): void {
-    const flag = new Int32Array(this.sharedMemory);
-    Atomics.store(flag, this.#fallbackAddr >>> 2, 1);
+    Atomics.store(this.cancelFlag, 0, 1);
   }
 
   initialize(setup: GameSetup): void {

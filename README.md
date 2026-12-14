@@ -32,7 +32,7 @@ engine.dispose();
 
 ### Browser Requirements (`SharedArrayBuffer`)
 
-The WASM module uses shared linear memory (`SharedArrayBuffer`) so searches running in a Web Worker can be interrupted from another thread via `Atomics.store` on `engine.sharedMemory` at `engine.fallbackFlagAddress >>> 2`. Pages loading the engine in browsers must serve cross-origin isolation headers:
+The WASM module uses shared linear memory (`SharedArrayBuffer`) so searches running in a Web Worker can be interrupted from another thread via `Atomics.store(engine.cancelFlag, 0, 1)`. Pages loading the engine in browsers must serve cross-origin isolation headers:
 
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Embedder-Policy: require-corp`

@@ -54,7 +54,9 @@ async function runSuiteForBundle(bundle) {
     const engine = await createEngine({ print: () => {} });
     try {
       assert(engine instanceof DominoEngine, "instanceof DominoEngine");
-      assert(engine.sharedMemory instanceof SharedArrayBuffer, "SharedArrayBuffer");
+      assert(engine.cancelFlag instanceof Int32Array, "cancelFlag is Int32Array");
+      assertEqual(engine.cancelFlag.length, 1, "cancelFlag length");
+      assert(engine.cancelFlag.buffer instanceof SharedArrayBuffer, "SharedArrayBuffer");
       assertEqual(engine.selfPlayer, 1, "selfPlayer");
       assertEqual(engine.boneyardIndex, 2, "boneyardIndex");
 
@@ -172,9 +174,7 @@ async function runSuiteForBundle(bundle) {
       worker.onmessage = (event) => {
         const msg = event.data;
         if (msg.type === "searching") {
-          const flagView = new Int32Array(msg.sharedMemory);
-          const flagIndex = msg.fallbackFlagAddress >>> 2;
-          setTimeout(() => Atomics.store(flagView, flagIndex, 1), 15);
+          setTimeout(() => Atomics.store(msg.cancelFlag, 0, 1), 15);
         } else if (msg.type === "done") {
           clearTimeout(timeout);
           worker.terminate();

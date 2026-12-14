@@ -9,12 +9,11 @@ self.onmessage = async (event) => {
 
       await engine.iterativeDeepening((info) => {
         events.push(info);
-        // Once depth 3 completes, post SAB to main thread; worker immediately enters deep C search (depth 4+)
+        // Once depth 3 completes, post cancelFlag to main thread; worker immediately enters deep C search (depth 4+)
         if (info.status === "ongoing" && info.depth === 3) {
           self.postMessage({
             type: "searching",
-            sharedMemory: engine.sharedMemory,
-            fallbackFlagAddress: engine.fallbackFlagAddress,
+            cancelFlag: engine.cancelFlag,
           });
         }
       });
