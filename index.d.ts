@@ -10,22 +10,16 @@ export interface Move {
   side: Side;
 }
 
-export type Presence = "certain" | "possible";
-
-export interface PiecePresence {
-  piece: Piece;
-  presence: Presence;
-}
-
-export interface HandInfo {
-  pieces: PiecePresence[];
+export interface HandSetup {
   count: number;
+  knownPieces?: Piece[];
+  absentPieces?: Piece[];
 }
 
 export interface GameSetup {
   turn: number;
-  hands: HandInfo[];
-  boneyard: HandInfo;
+  hands: HandSetup[];
+  boneyard?: HandSetup;
 }
 
 export interface SuccessfulAiSearchResult {
@@ -67,7 +61,7 @@ export class DominoEngine {
 
   handSize(player: number): number;
   cancelSearch(): void;
-  initialize(setup: GameSetup, knownPlayer?: number): void;
+  initialize(setup: GameSetup): void;
   playMove(move: Move): void;
   pass(): void;
   perfectPick(piece: Piece): void;

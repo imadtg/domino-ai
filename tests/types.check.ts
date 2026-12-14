@@ -54,6 +54,14 @@ type _StaticCreateParamsFromPublic = AssertAssignable<
 >;
 
 // Helper type parity
+type _HandSetupToPublic = AssertAssignable<
+  PublicApi.HandSetup,
+  EntryApi.HandSetup
+>;
+type _HandSetupFromPublic = AssertAssignable<
+  EntryApi.HandSetup,
+  PublicApi.HandSetup
+>;
 type _GameSetupToPublic = AssertAssignable<
   PublicApi.GameSetup,
   EntryApi.GameSetup
@@ -87,27 +95,6 @@ type _OptionsFromPublic = AssertAssignable<
   PublicApi.EngineOptions
 >;
 
-// Structural compatibility check with domino-vis extended shapes
-type VisPiece = PublicApi.Piece & { origin?: number | "boneyard" };
-type VisGameSetup = PublicApi.GameSetup & { snake?: unknown };
-
-const _visPiece: PublicApi.Piece = {
-  left: 6,
-  right: 5,
-  origin: 1,
-} as VisPiece;
-const _visSetup: PublicApi.GameSetup = {
-  turn: 1,
-  hands: [
-    { pieces: [], count: 7 },
-    { pieces: [{ piece: _visPiece, presence: "certain" }], count: 7 },
-  ],
-  boneyard: { pieces: [], count: 14 },
-  snake: null,
-} as VisGameSetup;
-
-void _visPiece;
-void _visSetup;
 export type {
   _EngineToPublic,
   _EngineFromPublic,
@@ -119,6 +106,8 @@ export type {
   _CreateParamsFromPublic,
   _StaticCreateParamsToPublic,
   _StaticCreateParamsFromPublic,
+  _HandSetupToPublic,
+  _HandSetupFromPublic,
   _GameSetupToPublic,
   _GameSetupFromPublic,
   _AiSearchResultToPublic,

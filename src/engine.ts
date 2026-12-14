@@ -16,22 +16,16 @@ export interface Move {
   side: Side;
 }
 
-export type Presence = "certain" | "possible";
-
-export interface PiecePresence {
-  piece: Piece;
-  presence: Presence;
-}
-
-export interface HandInfo {
-  pieces: PiecePresence[];
+export interface HandSetup {
   count: number;
+  knownPieces?: Piece[];
+  absentPieces?: Piece[];
 }
 
 export interface GameSetup {
   turn: number;
-  hands: HandInfo[];
-  boneyard: HandInfo;
+  hands: HandSetup[];
+  boneyard?: HandSetup;
 }
 
 export interface SuccessfulAiSearchResult {
@@ -115,6 +109,13 @@ export class DominoEngineBase {
     }
   }
 
+  private pieceKey(piece: Piece, pips: number): number {
+    return (
+      Math.min(piece.left, piece.right) * pips +
+      Math.max(piece.left, piece.right)
+    );
+  }
+
   private assertPlayerIndex(
     player: number,
     label: string,
@@ -171,7 +172,7 @@ export class DominoEngineBase {
     Atomics.store(flag, this.fallbackAddr >>> 2, 1);
   }
 
-  initialize(setup: GameSetup, knownPlayer?: number): void {
+  initialize(setup: GameSetup): void {
     const prevGamePtr = this.requireGamePtr();
     const m = this.module;
     const np = m._get_number_of_players();
@@ -183,47 +184,68 @@ export class DominoEngineBase {
         `domino-ai: expected ${np} player hands, received ${setup.hands.length}`,
       );
     }
-    const self = knownPlayer ?? m._get_self();
-    this.assertPlayerIndex(self, "knownPlayer");
     this.assertPlayerIndex(setup.turn, "setup.turn");
 
-    const allHands = [...setup.hands, setup.boneyard];
-    const seenCertain = new Set<number>();
-    let totalCount = 0;
-    for (let i = 0; i < allHands.length; i++) {
-      const { count, pieces } = allHands[i];
-      if (!Number.isInteger(count) || count < 0 || count > dcount) {
+    let playersTotal = 0;
+    for (const hand of setup.hands) {
+      if (!Number.isInteger(hand.count) || hand.count < 0 || hand.count > dcount) {
         throw new Error(
-          `domino-ai: hand count must be an integer in [0, ${dcount}], received ${count}`,
+          `domino-ai: hand count must be an integer in [0, ${dcount}], received ${hand.count}`,
         );
       }
-      totalCount += count;
-      let certainCount = 0;
-      for (const { piece, presence } of pieces) {
-        this.assertPiece(piece);
-        if (presence === "certain") {
-          certainCount++;
-          const key =
-            Math.min(piece.left, piece.right) * pips +
-            Math.max(piece.left, piece.right);
-          if (seenCertain.has(key)) {
-            throw new Error(
-              `domino-ai: duplicate certain piece [${piece.left}|${piece.right}] in setup`,
-            );
-          }
-          seenCertain.add(key);
-        }
-      }
-      if (certainCount > count) {
-        throw new Error(
-          `domino-ai: hand ${i} has ${certainCount} certain pieces but count is ${count}`,
-        );
-      }
+      playersTotal += hand.count;
     }
+
+    const boneyard: HandSetup = setup.boneyard ?? {
+      count: dcount - playersTotal,
+    };
+    if (
+      !Number.isInteger(boneyard.count) ||
+      boneyard.count < 0 ||
+      boneyard.count > dcount
+    ) {
+      throw new Error(
+        `domino-ai: boneyard count must be an integer in [0, ${dcount}], received ${boneyard.count}`,
+      );
+    }
+
+    const totalCount = playersTotal + boneyard.count;
     if (totalCount > dcount) {
       throw new Error(
         `domino-ai: total hand counts (${totalCount}) exceed domino set size (${dcount})`,
       );
+    }
+
+    const allHands: HandSetup[] = [...setup.hands, boneyard];
+    const seenKnown = new Set<number>();
+    for (let i = 0; i < allHands.length; i++) {
+      const { count, knownPieces = [], absentPieces = [] } = allHands[i];
+      const handKnown = new Set<number>();
+      for (const piece of knownPieces) {
+        this.assertPiece(piece);
+        const key = this.pieceKey(piece, pips);
+        if (seenKnown.has(key)) {
+          throw new Error(
+            `domino-ai: duplicate known piece [${piece.left}|${piece.right}] in setup`,
+          );
+        }
+        seenKnown.add(key);
+        handKnown.add(key);
+      }
+      if (handKnown.size > count) {
+        throw new Error(
+          `domino-ai: hand ${i} has ${handKnown.size} known pieces but count is ${count}`,
+        );
+      }
+      for (const piece of absentPieces) {
+        this.assertPiece(piece);
+        const key = this.pieceKey(piece, pips);
+        if (handKnown.has(key)) {
+          throw new Error(
+            `domino-ai: piece [${piece.left}|${piece.right}] cannot be both known and absent in hand ${i}`,
+          );
+        }
+      }
     }
 
     // build the replacement game completely before releasing the prior one
@@ -233,29 +255,12 @@ export class DominoEngineBase {
         m._set_hand_size(nextGamePtr, playerIndex, count),
       );
       const hands = m._get_hands(nextGamePtr);
-      for (const { piece, presence } of setup.hands[self].pieces) {
-        if (presence === "certain") {
-          m._collapse_piece(self, hands, piece.left, piece.right);
+      for (let i = 0; i < allHands.length; i++) {
+        for (const piece of allHands[i].knownPieces ?? []) {
+          m._collapse_piece(i, hands, piece.left, piece.right);
         }
-      }
-      for (let player = 0; player < setup.hands.length; player++) {
-        if (player === self) continue;
-        for (const { piece, presence } of setup.hands[player].pieces) {
-          if (presence === "certain") {
-            m._collapse_piece(player, hands, piece.left, piece.right);
-          } else {
-            // possible piece outside self's hand: mark absent from self
-            m._absent_piece(self, hands, piece.left, piece.right);
-          }
-        }
-      }
-      const boneyard = m._get_boneyard();
-      for (const { piece, presence } of setup.boneyard.pieces) {
-        if (presence === "certain") {
-          m._collapse_piece(boneyard, hands, piece.left, piece.right);
-        } else {
-          // possible piece in boneyard: mark absent from self, matching opponent possible pieces
-          m._absent_piece(self, hands, piece.left, piece.right);
+        for (const piece of allHands[i].absentPieces ?? []) {
+          m._absent_piece(i, hands, piece.left, piece.right);
         }
       }
       m._emit_collapse(hands);

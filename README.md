@@ -11,16 +11,15 @@ const engine = await createEngine();
 engine.initialize({
   turn: engine.selfPlayer,
   hands: [
-    { pieces: [], count: 7 },
+    { count: 7 },
     {
-      pieces: [
-        { piece: { left: 6, right: 6 }, presence: "certain" },
+      count: 7,
+      knownPieces: [
+        { left: 6, right: 6 },
         // ...remaining pieces in self's hand
       ],
-      count: 7,
     },
   ],
-  boneyard: { pieces: [], count: 14 },
 });
 
 const result = engine.bestMove(4);

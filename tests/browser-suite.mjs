@@ -70,31 +70,12 @@ function makeStandardSetup(
   opponentCount = 7,
   knownPlayer = 1,
 ) {
-  const totalPieces = 28;
-  const boneyardCount = totalPieces - selfPieces.length - opponentCount;
-  const hands = [
-    { pieces: [], count: opponentCount },
-    { pieces: [], count: opponentCount },
-  ];
+  const hands = [{ count: opponentCount }, { count: opponentCount }];
   hands[knownPlayer] = {
-    pieces: selfPieces.map((piece) => ({ piece, presence: "certain" })),
     count: selfPieces.length,
+    knownPieces: selfPieces,
   };
-  return {
-    turn,
-    hands,
-    boneyard: { pieces: [], count: boneyardCount },
-  };
-}
-
-function allDominoes() {
-  const pieces = [];
-  for (let i = 0; i < 7; i++) {
-    for (let j = i; j < 7; j++) {
-      pieces.push({ left: i, right: j });
-    }
-  }
-  return pieces;
+  return { turn, hands };
 }
 
 const SELF_HAND = [
@@ -176,7 +157,7 @@ async function runSuiteForBundle(bundle) {
   );
 
   await runCase(
-    "initializes with default selfPlayer, searches bestMove, plays both sides, picks, passes, and detects game over",
+    "initializes with default boneyard count, searches bestMove, plays both sides, picks, passes, and detects game over",
     async () => {
       const logs = [];
       const engine = await createEngine({
@@ -242,13 +223,10 @@ async function runSuiteForBundle(bundle) {
         engine.initialize({
           turn: 0,
           hands: [
-            { pieces: [], count: 2 },
-            {
-              pieces: [{ piece: { left: 6, right: 2 }, presence: "certain" }],
-              count: 1,
-            },
+            { count: 2 },
+            { count: 1, knownPieces: [{ left: 6, right: 2 }] },
           ],
-          boneyard: { pieces: [], count: 0 },
+          boneyard: { count: 0 },
         });
         engine.playMove({ piece: { left: 5, right: 6 }, side: "left" });
         assertEqual(engine.isOver, false, "not over after opp play");
@@ -262,52 +240,22 @@ async function runSuiteForBundle(bundle) {
   );
 
   await runCase(
-    "supports knownPlayer = 0, domino-vis possible opponent pieces, and clean re-initialization",
+    "supports known pieces on player 0, explicit absentPieces/boneyard, and clean re-initialization",
     async () => {
       const engine = await createEngine({ print: () => {} });
       try {
-        const remaining = allDominoes().filter(
-          (p) =>
-            !SELF_HAND.some(
-              (s) =>
-                (s.left === p.left && s.right === p.right) ||
-                (s.left === p.right && s.right === p.left),
-            ),
-        );
-
-        engine.initialize(
-          {
-            turn: 0,
-            hands: [
-              {
-                pieces: SELF_HAND.map((piece) => ({
-                  piece,
-                  presence: "certain",
-                })),
-                count: SELF_HAND.length,
-              },
-              {
-                pieces: remaining.map((piece) => ({
-                  piece,
-                  presence: "possible",
-                })),
-                count: 7,
-              },
-            ],
-            boneyard: {
-              pieces: remaining.map((piece) => ({
-                piece,
-                presence: "possible",
-              })),
-              count: 14,
-            },
-          },
-          0,
-        );
+        engine.initialize({
+          turn: 0,
+          hands: [
+            { count: SELF_HAND.length, knownPieces: SELF_HAND },
+            { count: 7, absentPieces: [{ left: 0, right: 0 }] },
+          ],
+          boneyard: { count: 14, knownPieces: [{ left: 0, right: 0 }] },
+        });
         const first = engine.bestMove(2);
-        assertEqual(first.status, "success", "knownPlayer=0 bestMove");
+        assertEqual(first.status, "success", "player 0 bestMove");
         engine.playMove({ piece: { left: 6, right: 6 }, side: "left" });
-        assertEqual(engine.turn, 1, "turn after knownPlayer=0 play");
+        assertEqual(engine.turn, 1, "turn after player 0 play");
 
         // Re-init with a fresh single-tile hand; stale [6|6] snake must not leak
         engine.initialize(makeStandardSetup([{ left: 0, right: 0 }], 1, 1));
@@ -333,13 +281,10 @@ async function runSuiteForBundle(bundle) {
         const endgameSetup = {
           turn: 1,
           hands: [
-            { pieces: [], count: 1 },
-            {
-              pieces: [{ piece: { left: 2, right: 2 }, presence: "certain" }],
-              count: 1,
-            },
+            { count: 1 },
+            { count: 1, knownPieces: [{ left: 2, right: 2 }] },
           ],
-          boneyard: { pieces: [], count: 0 },
+          boneyard: { count: 0 },
         };
         engine.initialize(endgameSetup);
 
@@ -473,11 +418,9 @@ async function runSuiteForBundle(bundle) {
         assertThrows(() =>
           engine.initialize({
             turn: 0,
-            hands: [{ pieces: [], count: 7 }],
-            boneyard: { pieces: [], count: 21 },
+            hands: [{ count: 7 }],
           }),
         );
-        assertThrows(() => engine.initialize(makeStandardSetup(SELF_HAND, 1), 2));
         assertThrows(() => engine.initialize(makeStandardSetup(SELF_HAND, 5)));
         assertThrows(() =>
           engine.initialize(makeStandardSetup([{ left: 7, right: 0 }], 1)),
@@ -485,50 +428,57 @@ async function runSuiteForBundle(bundle) {
         assertThrows(() =>
           engine.initialize({
             turn: 1,
-            hands: [
-              { pieces: [], count: 20 },
-              { pieces: [], count: 20 },
-            ],
-            boneyard: { pieces: [], count: 0 },
+            hands: [{ count: 20 }, { count: 20 }],
           }),
         );
-        // Duplicate certain piece across hands (even flipped [6|5] vs [5|6]) must throw
+        // Duplicate known piece across hands (even flipped [6|5] vs [5|6]) must throw
         assertThrows(
           () =>
             engine.initialize({
               turn: 1,
               hands: [
-                {
-                  pieces: [{ piece: { left: 5, right: 6 }, presence: "certain" }],
-                  count: 1,
-                },
-                {
-                  pieces: [{ piece: { left: 6, right: 5 }, presence: "certain" }],
-                  count: 1,
-                },
+                { count: 1, knownPieces: [{ left: 5, right: 6 }] },
+                { count: 1, knownPieces: [{ left: 6, right: 5 }] },
               ],
-              boneyard: { pieces: [], count: 0 },
+              boneyard: { count: 0 },
             }),
-          "duplicate certain piece",
+          "duplicate known piece",
         );
-        // More certain pieces than hand count must throw
+        // More known pieces than hand count must throw
         assertThrows(
           () =>
             engine.initialize({
               turn: 1,
               hands: [
-                { pieces: [], count: 1 },
+                { count: 1 },
                 {
-                  pieces: [
-                    { piece: { left: 0, right: 0 }, presence: "certain" },
-                    { piece: { left: 1, right: 1 }, presence: "certain" },
-                  ],
                   count: 1,
+                  knownPieces: [
+                    { left: 0, right: 0 },
+                    { left: 1, right: 1 },
+                  ],
                 },
               ],
-              boneyard: { pieces: [], count: 0 },
+              boneyard: { count: 0 },
             }),
-          "certain pieces",
+          "known pieces",
+        );
+        // Same piece both known and absent in one hand must throw
+        assertThrows(
+          () =>
+            engine.initialize({
+              turn: 1,
+              hands: [
+                { count: 1 },
+                {
+                  count: 1,
+                  knownPieces: [{ left: 3, right: 4 }],
+                  absentPieces: [{ left: 4, right: 3 }],
+                },
+              ],
+              boneyard: { count: 0 },
+            }),
+          "both known and absent",
         );
         // Prior valid state must be intact after failed initialize()
         assertEqual(engine.turn, 1, "preserved turn");
@@ -552,13 +502,10 @@ async function runSuiteForBundle(bundle) {
         engine.initialize({
           turn: 0,
           hands: [
-            { pieces: [], count: 2 },
-            {
-              pieces: [{ piece: { left: 0, right: 0 }, presence: "certain" }],
-              count: 1,
-            },
+            { count: 2 },
+            { count: 1, knownPieces: [{ left: 0, right: 0 }] },
           ],
-          boneyard: { pieces: [], count: 0 },
+          boneyard: { count: 0 },
         });
         engine.playMove({ piece: { left: 6, right: 6 }, side: "left" });
         assertEqual(engine.turn, 1, "turn on 0-move position");
