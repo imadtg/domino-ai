@@ -43,3 +43,14 @@ Note: `bestMove()` and `iterativeDeepening()` clear the cancellation flag when a
 
 - Replaced the low-level Emscripten module export (`createModule` / `DominoAiModule`) with the high-level `createEngine` / `DominoEngine` API.
 - Renamed internal C export `get_current_player()` to `get_self()` (exposed as `engine.selfPlayer`).
+
+## Development
+
+WASM bindings (`dist/index.d.mts`) and public declarations (`dist/engine.d.ts`) are generated at build time. After cloning, install JS dependencies and build once (requires Emscripten `emcc` and `bun`):
+
+```bash
+bun install
+npm run build
+bun run typecheck
+bun test
+```

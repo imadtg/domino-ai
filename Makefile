@@ -11,7 +11,7 @@ MKDIR_DIST_DEV = if not exist dist\dev mkdir dist\dev
 NATIVE_EXECUTABLE = out\dominoai.exe
 NATIVE_DEBUG_EXECUTABLE = out\dominoai-debug.exe
 NATIVE_DEBUG_SANITIZERS =
-WASM_ARTIFACTS = dist\index.mjs dist\index.d.mts dist\index.wasm dist\engine.mjs dist\engine.d.ts dist\dev\index.mjs dist\dev\index.wasm dist\dev\engine.mjs
+WASM_ARTIFACTS = dist\index.mjs dist\index.d.mts dist\index.wasm dist\engine.mjs dist\engine.d.ts dist\dev\index.mjs dist\dev\index.d.mts dist\dev\index.wasm dist\dev\engine.mjs dist\dev\engine.d.ts
 else
 export PATH := $(CURDIR)/node_modules/.bin:$(PATH)
 RM = rm -f
@@ -20,7 +20,7 @@ MKDIR_DIST_DEV = mkdir -p dist/dev
 NATIVE_EXECUTABLE = out/dominoai.out
 NATIVE_DEBUG_EXECUTABLE = out/dominoai-debug.out
 NATIVE_DEBUG_SANITIZERS = -fsanitize=address,undefined
-WASM_ARTIFACTS = dist/index.mjs dist/index.d.mts dist/index.wasm dist/engine.mjs dist/engine.d.ts dist/dev/index.mjs dist/dev/index.wasm dist/dev/engine.mjs
+WASM_ARTIFACTS = dist/index.mjs dist/index.d.mts dist/index.wasm dist/engine.mjs dist/engine.d.ts dist/dev/index.mjs dist/dev/index.d.mts dist/dev/index.wasm dist/dev/engine.mjs dist/dev/engine.d.ts
 endif
 
 WASM_TARGET = dist/index.mjs
@@ -29,6 +29,7 @@ WASM_DEV_TARGET = dist/dev/index.mjs
 ENGINE_TARGET = dist/engine.mjs
 ENGINE_TYPES_TARGET = dist/engine.d.ts
 ENGINE_DEV_TARGET = dist/dev/engine.mjs
+ENGINE_DEV_TYPES_TARGET = dist/dev/engine.d.ts
 BUNDLER = bun build
 TSC = tsc
 
@@ -69,9 +70,9 @@ wasm: wasm-prod wasm-dev
 
 wasm-prod: $(WASM_TARGET) $(ENGINE_TARGET) $(ENGINE_TYPES_TARGET)
 
-wasm-dev: $(WASM_DEV_TARGET) $(ENGINE_DEV_TARGET)
+wasm-dev: $(WASM_DEV_TARGET) $(ENGINE_DEV_TARGET) $(ENGINE_DEV_TYPES_TARGET)
 
-engine: $(ENGINE_TARGET) $(ENGINE_DEV_TARGET) $(ENGINE_TYPES_TARGET)
+engine: $(ENGINE_TARGET) $(ENGINE_DEV_TARGET) $(ENGINE_TYPES_TARGET) $(ENGINE_DEV_TYPES_TARGET)
 
 $(NATIVE_EXECUTABLE): $(NATIVE_OBJECTS)
 	$(NATIVE_CC) $(NATIVE_OBJECTS) $(NATIVE_LDFLAGS) -o $@
@@ -83,7 +84,7 @@ $(WASM_TARGET): $(WASM_OBJECTS) | dist
 	$(WASM_CC) $(WASM_OBJECTS) $(WASM_LDFLAGS) --emit-tsd $(WASM_TYPES_NAME) -o $@
 
 $(WASM_DEV_TARGET): $(WASM_DEV_OBJECTS) | dist/dev
-	$(WASM_CC) $(WASM_DEV_OBJECTS) $(WASM_DEV_LDFLAGS) -o $@
+	$(WASM_CC) $(WASM_DEV_OBJECTS) $(WASM_DEV_LDFLAGS) --emit-tsd $(WASM_TYPES_NAME) -o $@
 
 $(ENGINE_TARGET): $(ENGINE_SOURCES) Makefile | dist
 	$(BUNDLER) src/engine.ts --outfile $@ --format esm --external "*.mjs"
@@ -93,6 +94,9 @@ $(ENGINE_DEV_TARGET): $(ENGINE_SOURCES) Makefile | dist/dev
 
 $(ENGINE_TYPES_TARGET): $(ENGINE_SOURCES) $(WASM_TARGET) tsconfig.json tsconfig.build.json Makefile | dist
 	$(TSC) -p tsconfig.build.json
+
+$(ENGINE_DEV_TYPES_TARGET): $(ENGINE_SOURCES) $(WASM_DEV_TARGET) tsconfig.json tsconfig.build.json Makefile | dist/dev
+	$(TSC) -p tsconfig.build.json --outDir dist/dev
 
 dist:
 	$(MKDIR_DIST)

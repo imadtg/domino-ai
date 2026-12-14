@@ -3,7 +3,7 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "rootDirs": ["src", "dist"],
+    "rootDirs": ["src", "dist", "dist/dev"],
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,

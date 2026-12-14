@@ -9,19 +9,23 @@
   "types": "./dist/engine.d.ts",
   "exports": {
     ".": {
+      "development": {
+        "types": "./dist/dev/engine.d.ts",
+        "default": "./dist/dev/engine.mjs"
+      },
       "types": "./dist/engine.d.ts",
-      "development": "./dist/dev/engine.mjs",
       "default": "./dist/engine.mjs"
     },
     "./debug": {
-      "types": "./dist/engine.d.ts",
+      "types": "./dist/dev/engine.d.ts",
       "default": "./dist/dev/engine.mjs"
     },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "!dist/index.d.mts"
+    "!dist/index.d.mts",
+    "!dist/dev/index.d.mts"
   ],
   "scripts": {
     "build": "make wasm",
