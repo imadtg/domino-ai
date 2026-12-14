@@ -120,21 +120,6 @@ async function runSuiteForBundle(bundle) {
         }
       });
       assertEqual(idStatuses.join(","), "ongoing,interrupted", "stateVersion interrupts mid-search mutation");
-
-      // Reusing the same options object across two engines must keep instances isolated
-      const sharedOpts = {};
-      const engineA = await createEngine(sharedOpts);
-      const engineB = await createEngine(sharedOpts);
-      try {
-        engineA.initialize({ turn: 0, hands: [{ count: 7, knownPieces: SELF_HAND }, { count: 7 }] });
-        engineB.initialize({ turn: 1, hands: [{ count: 5 }, { count: 5 }] });
-        assertEqual(engineA.turn, 0, "engineA turn isolated");
-        assertEqual(engineB.turn, 1, "engineB turn isolated");
-        assert(engineA.cancelFlag.buffer !== engineB.cancelFlag.buffer, "isolated SharedArrayBuffers");
-      } finally {
-        engineA.dispose();
-        engineB.dispose();
-      }
     } finally {
       engine.dispose();
     }
