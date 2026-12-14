@@ -55,7 +55,7 @@ NATIVE_DEBUG_OBJECTS = $(NATIVE_SOURCES:.c=.native-debug.o)
 WASM_OBJECTS = $(WASM_SOURCES:.c=.wasm.o)
 WASM_DEV_OBJECTS = $(WASM_SOURCES:.c=.wasm-dev.o)
 
-.PHONY: all native native-debug wasm wasm-prod wasm-dev engine clean clean-native clean-wasm
+.PHONY: all native native-debug wasm wasm-prod wasm-dev clean clean-native clean-wasm
 
 all: native wasm
 
@@ -68,8 +68,6 @@ wasm: wasm-prod wasm-dev
 wasm-prod: $(WASM_TARGET) $(ENGINE_TARGET)
 
 wasm-dev: $(WASM_DEV_TARGET) $(ENGINE_DEV_TARGET)
-
-engine: $(ENGINE_TARGET) $(ENGINE_DEV_TARGET)
 
 $(NATIVE_EXECUTABLE): $(NATIVE_OBJECTS)
 	$(NATIVE_CC) $(NATIVE_OBJECTS) $(NATIVE_LDFLAGS) -o $@
