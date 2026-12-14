@@ -24,16 +24,16 @@ jobs:
       - uses: ./.github/actions/setup-toolchain
 
       - name: Build native binary (O3 + LTO)
-        run: make -j$(nproc) native
+        run: make native
 
       - name: Build native debug binary (O0 + g + sanitizers)
-        run: make -j$(nproc) native-debug
+        run: make native-debug
 
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
 
       - name: Build production and dev WASM bundles
-        run: MAKEFLAGS="-j$(nproc)" npm run build
+        run: npm run build
 
       - name: Typecheck TypeScript facade and tests
         run: bun run typecheck

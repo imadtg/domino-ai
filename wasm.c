@@ -158,7 +158,6 @@ void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth,
     float scores[n];
     *nodes = 0;
     *score = 0.0f;
-    // TODO: delegate choice of AI function and the skip flag to this wrapper's parameters instead of hardcoding them...
     Move best = best_move(game, moves, scores, n, depth, 1, nodes, expectiminimax);
     for(int i = 0; i < n; i++){
         if(best.play.left == moves[i].play.left && best.play.right == moves[i].play.right && best.type == moves[i].type){
