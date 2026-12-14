@@ -7,14 +7,14 @@ const REPO_ROOT = resolve(import.meta.dir, "..");
 
 const BUNDLES = [
   {
-    name: "prod (dist/engine.mjs)",
-    enginePath: resolve(REPO_ROOT, "dist/engine.mjs"),
+    name: "prod (dist/engine.js)",
+    enginePath: resolve(REPO_ROOT, "dist/engine.js"),
     gluePath: resolve(REPO_ROOT, "dist/index.mjs"),
     wasmPath: resolve(REPO_ROOT, "dist/index.wasm"),
   },
   {
-    name: "dev (dist/dev/engine.mjs)",
-    enginePath: resolve(REPO_ROOT, "dist/dev/engine.mjs"),
+    name: "dev (dist/dev/engine.js)",
+    enginePath: resolve(REPO_ROOT, "dist/dev/engine.js"),
     gluePath: resolve(REPO_ROOT, "dist/dev/index.mjs"),
     wasmPath: resolve(REPO_ROOT, "dist/dev/index.wasm"),
   },

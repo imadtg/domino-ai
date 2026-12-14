@@ -21,8 +21,8 @@ const SELF_HAND = [
 ];
 
 const BUNDLES = [
-  { name: "prod (dist/engine.mjs)", url: "/dist/engine.mjs" },
-  { name: "dev (dist/dev/engine.mjs)", url: "/dist/dev/engine.mjs" },
+  { name: "prod (dist/engine.js)", url: "/dist/engine.js" },
+  { name: "dev (dist/dev/engine.js)", url: "/dist/dev/engine.js" },
 ];
 
 async function runSuiteForBundle(bundle) {

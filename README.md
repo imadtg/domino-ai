@@ -46,7 +46,7 @@ Note: `bestMove()` and `iterativeDeepening()` clear the cancellation flag when a
 
 ## Development
 
-WASM bindings (`dist/index.d.mts`) and public declarations (`dist/engine.d.ts`) are generated at build time. After cloning, install JS dependencies and build once (requires Emscripten `emcc` and `bun`):
+WASM bindings (`dist/index.d.mts`) and public declarations (`dist/engine.d.ts`) are generated at build time. After cloning, install JS dependencies and build once (requires Emscripten `emcc`; tests use `bun`):
 
 ```bash
 bun install
