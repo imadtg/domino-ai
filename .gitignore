@@ -1,4 +1,5 @@
 *.o
+build/
 compile_commands.json
 out/
 dist/
