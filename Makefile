@@ -2,27 +2,32 @@
 
 NATIVE_CC = gcc
 WASM_CC = emcc
+TSC = tsc
 
 ifeq ($(OS), Windows_NT)
+export PATH := $(CURDIR)\node_modules\.bin;$(PATH)
 RM = del /F /Q
 MKDIR_DIST = if not exist dist mkdir dist
 MKDIR_DIST_DEV = if not exist dist\dev mkdir dist\dev
-NATIVE_EXECUTABLE = out\dominoai.exe
-NATIVE_DEBUG_EXECUTABLE = out\dominoai-debug.exe
+NATIVE_TARGET = out\dominoai.exe
+NATIVE_DEBUG_TARGET = out\dominoai-debug.exe
 NATIVE_DEBUG_SANITIZERS =
-WASM_ARTIFACTS = dist\index.mjs dist\index.wasm dist\dev\index.mjs dist\dev\index.wasm
+WASM_ARTIFACTS = dist\index.mjs dist\index.d.mts dist\index.wasm dist\engine.js dist\engine.d.ts dist\dev\index.mjs dist\dev\index.d.mts dist\dev\index.wasm dist\dev\engine.js dist\dev\engine.d.ts
 else
+export PATH := $(CURDIR)/node_modules/.bin:$(PATH)
 RM = rm -f
 MKDIR_DIST = mkdir -p dist
 MKDIR_DIST_DEV = mkdir -p dist/dev
-NATIVE_EXECUTABLE = out/dominoai.out
-NATIVE_DEBUG_EXECUTABLE = out/dominoai-debug.out
+NATIVE_TARGET = out/dominoai.out
+NATIVE_DEBUG_TARGET = out/dominoai-debug.out
 NATIVE_DEBUG_SANITIZERS = -fsanitize=address,undefined
-WASM_ARTIFACTS = dist/index.mjs dist/index.wasm dist/dev/index.mjs dist/dev/index.wasm
+WASM_ARTIFACTS = dist/index.mjs dist/index.d.mts dist/index.wasm dist/engine.js dist/engine.d.ts dist/dev/index.mjs dist/dev/index.d.mts dist/dev/index.wasm dist/dev/engine.js dist/dev/engine.d.ts
 endif
 
 WASM_TARGET = dist/index.mjs
 WASM_DEV_TARGET = dist/dev/index.mjs
+ENGINE_TARGET = dist/engine.js
+ENGINE_DEV_TARGET = dist/dev/engine.js
 
 NATIVE_CFLAGS = -c -Wall -O3 -flto
 NATIVE_LDFLAGS = -O3 -flto -lm
@@ -30,8 +35,8 @@ NATIVE_LDFLAGS = -O3 -flto -lm
 NATIVE_DEBUG_CFLAGS = -c -Wall -O0 -g $(NATIVE_DEBUG_SANITIZERS)
 NATIVE_DEBUG_LDFLAGS = -O0 -g $(NATIVE_DEBUG_SANITIZERS) -lm
 
-WASM_COMMON_CFLAGS = -c -Wall -sWASM_WORKERS
-WASM_COMMON_LDFLAGS = -lm -sNO_EXIT_RUNTIME -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,wasmMemory,getValue,setValue -sNO_INVOKE_RUN -sEXPORT_ALL -sWASM_BIGINT -sENVIRONMENT=web,webview,worker -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sWASM_WORKERS
+WASM_COMMON_CFLAGS = -c -Wall -sSHARED_MEMORY
+WASM_COMMON_LDFLAGS = -lm -sNO_EXIT_RUNTIME -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,wasmMemory,getValue,setValue -sNO_INVOKE_RUN -sEXPORT_ALL -sWASM_BIGINT -sENVIRONMENT=web,webview,worker -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sSHARED_MEMORY --emit-tsd index.d.mts
 
 WASM_CFLAGS = $(WASM_COMMON_CFLAGS) -O3 -flto
 WASM_LDFLAGS = $(WASM_COMMON_LDFLAGS) -O3 -flto
@@ -41,6 +46,7 @@ WASM_DEV_LDFLAGS = $(WASM_COMMON_LDFLAGS) -O0 -g -sASSERTIONS -sERROR_ON_WASM_CH
 
 SOURCES = $(wildcard *.c)
 HEADERS = $(wildcard *.h)
+ENGINE_SOURCES = src/engine.ts
 NATIVE_SOURCES = $(filter-out wasm.c,$(SOURCES))
 WASM_SOURCES = $(SOURCES)
 NATIVE_OBJECTS = $(NATIVE_SOURCES:.c=.native.o)
@@ -52,20 +58,20 @@ WASM_DEV_OBJECTS = $(WASM_SOURCES:.c=.wasm-dev.o)
 
 all: native wasm
 
-native: $(NATIVE_EXECUTABLE)
+native: $(NATIVE_TARGET)
 
-native-debug: $(NATIVE_DEBUG_EXECUTABLE)
+native-debug: $(NATIVE_DEBUG_TARGET)
 
 wasm: wasm-prod wasm-dev
 
-wasm-prod: $(WASM_TARGET)
+wasm-prod: $(WASM_TARGET) $(ENGINE_TARGET)
 
-wasm-dev: $(WASM_DEV_TARGET)
+wasm-dev: $(WASM_DEV_TARGET) $(ENGINE_DEV_TARGET)
 
-$(NATIVE_EXECUTABLE): $(NATIVE_OBJECTS)
+$(NATIVE_TARGET): $(NATIVE_OBJECTS)
 	$(NATIVE_CC) $(NATIVE_OBJECTS) $(NATIVE_LDFLAGS) -o $@
 
-$(NATIVE_DEBUG_EXECUTABLE): $(NATIVE_DEBUG_OBJECTS)
+$(NATIVE_DEBUG_TARGET): $(NATIVE_DEBUG_OBJECTS)
 	$(NATIVE_CC) $(NATIVE_DEBUG_OBJECTS) $(NATIVE_DEBUG_LDFLAGS) -o $@
 
 $(WASM_TARGET): $(WASM_OBJECTS) | dist
@@ -73,6 +79,12 @@ $(WASM_TARGET): $(WASM_OBJECTS) | dist
 
 $(WASM_DEV_TARGET): $(WASM_DEV_OBJECTS) | dist/dev
 	$(WASM_CC) $(WASM_DEV_OBJECTS) $(WASM_DEV_LDFLAGS) -o $@
+
+$(ENGINE_TARGET): $(ENGINE_SOURCES) $(WASM_TARGET) tsconfig.json tsconfig.build.json Makefile | dist
+	$(TSC) -p tsconfig.build.json
+
+$(ENGINE_DEV_TARGET): $(ENGINE_SOURCES) $(WASM_DEV_TARGET) tsconfig.json tsconfig.build.json Makefile | dist/dev
+	$(TSC) -p tsconfig.build.json --outDir dist/dev --inlineSourceMap --inlineSources
 
 dist:
 	$(MKDIR_DIST)
@@ -95,7 +107,7 @@ dist/dev: | dist
 clean: clean-native clean-wasm
 
 clean-native:
-	$(RM) $(NATIVE_OBJECTS) $(NATIVE_DEBUG_OBJECTS) $(NATIVE_EXECUTABLE) $(NATIVE_DEBUG_EXECUTABLE)
+	$(RM) $(NATIVE_OBJECTS) $(NATIVE_DEBUG_OBJECTS) $(NATIVE_TARGET) $(NATIVE_DEBUG_TARGET)
 
 clean-wasm:
 	$(RM) $(WASM_OBJECTS) $(WASM_DEV_OBJECTS) $(WASM_ARTIFACTS)

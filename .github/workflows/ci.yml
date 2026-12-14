@@ -35,5 +35,11 @@ jobs:
       - name: Build production and dev WASM bundles
         run: npm run build
 
+      - name: Typecheck TypeScript facade and tests
+        run: bun run typecheck
+
+      - name: Run WASM engine tests
+        run: bun test
+
       - name: Verify npm package contents
         run: npm pack --dry-run
