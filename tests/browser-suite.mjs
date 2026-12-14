@@ -99,7 +99,7 @@ async function runSuiteForBundle(bundle) {
     }
   });
 
-  await runCase("golden position snapshots (opening, mid-game pick, exact Infinity endgame)", async () => {
+  await runCase("golden position snapshots (opening, mid-game pick, exact domino-out & blocked endgames)", async () => {
     const engine = await createEngine({ print: () => {} });
     try {
       // 1. Opening 7/7 hand at depth 3
@@ -138,7 +138,7 @@ async function runSuiteForBundle(bundle) {
       assert(Math.abs(midgame.score - 10.944615) < 1e-4, `midgame score: ${midgame.score}`);
       assertEqual(midgame.numberOfExploredNodes, 56, "midgame nodes");
 
-      // 3. Exact full-tree endgame solve via bestMove(Infinity)
+      // 3. Exact full-tree domino-out endgame via bestMove(Infinity)
       engine.initialize({
         turn: 1,
         hands: [
@@ -152,6 +152,22 @@ async function runSuiteForBundle(bundle) {
       assertEqual(JSON.stringify(exact.bestMove), JSON.stringify({ piece: { left: 1, right: 0 }, side: "left" }), "exact move");
       assertEqual(exact.score, 9, "exact score");
       assertEqual(exact.numberOfExploredNodes, 5, "exact nodes");
+
+      // 4. Exact full-tree blocked/locked perfect-info endgame via bestMove(Infinity)
+      // Playing [5|2] locks out opp's [6|6] for a blocked win (+20); [6|1] or [1|0] lets opp dump [6|6] (+8)
+      engine.initialize({
+        turn: 1,
+        hands: [
+          { count: 2, knownPieces: [{ left: 6, right: 6 }, { left: 4, right: 4 }] },
+          { count: 3, knownPieces: [{ left: 6, right: 1 }, { left: 1, right: 0 }, { left: 5, right: 2 }] },
+        ],
+        boneyard: { count: 0 },
+      });
+      const blocked = engine.bestMove(Infinity);
+      assertEqual(blocked.status, "success", "blocked status");
+      assertEqual(JSON.stringify(blocked.bestMove), JSON.stringify({ piece: { left: 5, right: 2 }, side: "left" }), "blocked move");
+      assertEqual(blocked.score, 20, "blocked score");
+      assertEqual(blocked.numberOfExploredNodes, 14, "blocked nodes");
     } finally {
       engine.dispose();
     }

@@ -31,7 +31,7 @@ int get_boneyard(){
 }
 
 KEEPALIVE
-Game *alloc_game(){ // TODO: handle failures on this side of the interface
+Game *alloc_game(){
     return calloc(1, sizeof(Game));
 }
 
