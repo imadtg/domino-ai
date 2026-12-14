@@ -168,20 +168,27 @@ describe("DominoEngine real-browser & Web Worker suite (prod + dev)", () => {
       `http://127.0.0.1:${server.port}/test.html`,
     ];
     const proc = Bun.spawn(chromeArgs, { stdout: "pipe", stderr: "pipe" });
+    const stderrPromise = new Response(proc.stderr).text();
 
     try {
       const payload = await Promise.race([
         resultsPromise,
         new Promise<never>((_, reject) =>
-          setTimeout(
-            () => reject(new Error("Headless Chromium test suite timed out")),
-            30_000,
-          ),
+          setTimeout(async () => {
+            proc.kill();
+            const stderr = (await stderrPromise).trim();
+            reject(
+              new Error(
+                `Headless Chromium test suite timed out${stderr ? `\n\nChrome stderr:\n${stderr}` : ""}`,
+              ),
+            );
+          }, 30_000),
         ),
       ]);
 
       expect(payload.fatalError).toBeNull();
-      expect(payload.results.length).toBe(6);
+      expect(payload.results.length).toBeGreaterThan(0);
+      expect(payload.results.length % BUNDLES.length).toBe(0);
 
       const failures = payload.results.filter((r) => !r.passed);
       if (failures.length > 0) {

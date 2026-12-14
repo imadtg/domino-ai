@@ -2,7 +2,7 @@ self.onmessage = async (event) => {
   const { bundleUrl, setup } = event.data;
   try {
     const mod = await import(bundleUrl);
-    const engine = await mod.createEngine({ print: () => {} });
+    const engine = await mod.createEngine();
     try {
       engine.initialize(setup);
       const events = [];

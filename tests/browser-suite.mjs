@@ -10,6 +10,18 @@ function assertEqual(actual, expected, label) {
   }
 }
 
+function assertMove(actual, expected, label) {
+  if (
+    actual.side !== expected.side ||
+    actual.piece.left !== expected.piece.left ||
+    actual.piece.right !== expected.piece.right
+  ) {
+    throw new Error(
+      `${label}: expected ${expected.side} [${expected.piece.left}|${expected.piece.right}], got ${actual.side} [${actual.piece.left}|${actual.piece.right}]`,
+    );
+  }
+}
+
 const SELF_HAND = [
   { left: 6, right: 6 },
   { left: 6, right: 5 },
@@ -51,7 +63,7 @@ async function runSuiteForBundle(bundle) {
   const { createEngine } = await import(bundle.url);
 
   await runCase("full-game E2E lifecycle (moves, picks, pass, game over, re-init, dispose)", async () => {
-    const engine = await createEngine({ print: () => {} });
+    const engine = await createEngine();
     try {
       assert(engine.cancelFlag instanceof Int32Array, "cancelFlag is Int32Array");
       assertEqual(engine.cancelFlag.length, 1, "cancelFlag length");
@@ -83,23 +95,40 @@ async function runSuiteForBundle(bundle) {
       assertEqual(engine.handSize(1), 7, "self hand after perfectPick");
       assertEqual(engine.handSize(engine.boneyardIndex), 11, "boneyard after perfectPick");
 
-      // Re-init cleanly into a 1-tile finish playing on the right side
+      // Re-init cleanly with absentPieces into a 1-tile finish playing on the right side
       engine.initialize({
         turn: 0,
-        hands: [{ count: 2 }, { count: 1, knownPieces: [{ left: 6, right: 2 }] }],
+        hands: [
+          { count: 2, absentPieces: [{ left: 0, right: 0 }] },
+          { count: 1, knownPieces: [{ left: 6, right: 2 }] },
+        ],
         boneyard: { count: 0 },
       });
       engine.playMove({ piece: { left: 5, right: 6 }, side: "left" });
       assertEqual(engine.isOver, false, "not over yet");
       engine.playMove({ piece: { left: 6, right: 2 }, side: "right" });
       assertEqual(engine.isOver, true, "game over");
+
+      // Mid-search board mutation during await onProgress must abort cleanly via stateVersion
+      engine.initialize({
+        turn: 1,
+        hands: [{ count: 7 }, { count: 7, knownPieces: SELF_HAND }],
+      });
+      const idStatuses = [];
+      await engine.iterativeDeepening(async (info) => {
+        idStatuses.push(info.status);
+        if (info.status === "ongoing" && info.depth === 1) {
+          engine.playMove(info.searchResult.bestMove);
+        }
+      });
+      assertEqual(idStatuses.join(","), "ongoing,interrupted", "stateVersion interrupts mid-search mutation");
     } finally {
       engine.dispose();
     }
   });
 
   await runCase("golden position snapshots (opening, mid-game pick, exact domino-out & blocked endgames)", async () => {
-    const engine = await createEngine({ print: () => {} });
+    const engine = await createEngine();
     try {
       // 1. Opening 7/7 hand at depth 3
       engine.initialize({
@@ -108,7 +137,7 @@ async function runSuiteForBundle(bundle) {
       });
       const opening = engine.bestMove(3);
       assertEqual(opening.status, "success", "opening status");
-      assertEqual(JSON.stringify(opening.bestMove), JSON.stringify({ piece: { left: 6, right: 6 }, side: "left" }), "opening move");
+      assertMove(opening.bestMove, { piece: { left: 6, right: 6 }, side: "left" }, "opening move");
       assert(Math.abs(opening.score - 8.269225) < 1e-4, `opening score: ${opening.score}`);
       assertEqual(opening.numberOfExploredNodes, 244, "opening nodes");
 
@@ -133,7 +162,7 @@ async function runSuiteForBundle(bundle) {
       engine.playMove({ piece: { left: 6, right: 5 }, side: "left" });
       const midgame = engine.bestMove(3);
       assertEqual(midgame.status, "success", "midgame status");
-      assertEqual(JSON.stringify(midgame.bestMove), JSON.stringify({ piece: { left: 5, right: 5 }, side: "right" }), "midgame move");
+      assertMove(midgame.bestMove, { piece: { left: 5, right: 5 }, side: "right" }, "midgame move");
       assert(Math.abs(midgame.score - 10.944615) < 1e-4, `midgame score: ${midgame.score}`);
       assertEqual(midgame.numberOfExploredNodes, 56, "midgame nodes");
 
@@ -148,7 +177,7 @@ async function runSuiteForBundle(bundle) {
       });
       const exact = engine.bestMove(Infinity);
       assertEqual(exact.status, "success", "exact status");
-      assertEqual(JSON.stringify(exact.bestMove), JSON.stringify({ piece: { left: 1, right: 0 }, side: "left" }), "exact move");
+      assertMove(exact.bestMove, { piece: { left: 1, right: 0 }, side: "left" }, "exact move");
       assertEqual(exact.score, 9, "exact score");
       assertEqual(exact.numberOfExploredNodes, 5, "exact nodes");
 
@@ -164,7 +193,7 @@ async function runSuiteForBundle(bundle) {
       });
       const blocked = engine.bestMove(Infinity);
       assertEqual(blocked.status, "success", "blocked status");
-      assertEqual(JSON.stringify(blocked.bestMove), JSON.stringify({ piece: { left: 5, right: 2 }, side: "left" }), "blocked move");
+      assertMove(blocked.bestMove, { piece: { left: 5, right: 2 }, side: "left" }, "blocked move");
       assertEqual(blocked.score, 20, "blocked score");
       assertEqual(blocked.numberOfExploredNodes, 14, "blocked nodes");
     } finally {
