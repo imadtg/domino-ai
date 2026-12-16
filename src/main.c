@@ -14,9 +14,7 @@ void start(){
     fflush(stdout);
     scanf("%d", &g->turn);
     int n, nplypck, npck, cant_pass, ai_play, skip, depth;
-    float (*ai_function)(Game *, int, int, int *);
     float unplayable_prob, pass_prob;
-    enum Mode ai_mode;
     Move moves[DCOUNT], playable_picking_moves[DCOUNT], picking_moves[DCOUNT], move;
     do {
         print_game(g);
@@ -109,31 +107,19 @@ void start(){
                 printf("no moves to choose AI move from\n");
                 break;
             }
-            printf("give ai mode (pessimist = %d, expect = %d): ", PESSIMIST, EXPECT);
-            int ai_mode_input;
-            scanf("%d", &ai_mode_input);
-            ai_mode = (enum Mode)ai_mode_input;
             printf("skip exploring picking positions?: ");
             scanf("%d", &skip);
             printf("give depth of search (0 is iterative deepening (windows only), negative is infinite): ");
             scanf("%d", &depth);
-            switch(ai_mode){
-            case PESSIMIST:
-                ai_function = minimax;
-                break;
-            case EXPECT:
-                ai_function = expectiminimax;
-                break;
-            }
             #ifdef _WIN32
-            if(depth != 0) move = best_move(g, moves, NULL, n, depth, skip, NULL, ai_function);
-            else move = iterative_deepening(g, moves, n, skip, ai_function);
+            if(depth != 0) move = best_move(g, moves, NULL, n, depth, skip, NULL);
+            else move = iterative_deepening(g, moves, n, skip);
             #else
             if(depth == 0){
                 printf("iterative deepening is only available in windows\n");
                 break;
             }
-            move = best_move(g, moves, NULL, n, depth, skip, NULL, ai_function);
+            move = best_move(g, moves, NULL, n, depth, skip, NULL);
             #endif
 
             printf("play the move?: ");

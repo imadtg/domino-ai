@@ -132,7 +132,7 @@ void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth,
     float scores[n];
     *nodes = 0;
     *score = 0.0f;
-    Move best = best_move(game, moves, scores, n, depth, 1, nodes, expectiminimax);
+    Move best = best_move(game, moves, scores, n, depth, 1, nodes);
     for(int i = 0; i < n; i++){
         if(best.play.left == moves[i].play.left && best.play.right == moves[i].play.right && best.type == moves[i].type){
             *score = scores[i];
