@@ -6,8 +6,6 @@
 #include <float.h>
 #include "game.h"
 #include "minimax.h"
-#include <emscripten/emscripten.h>
-#define KEEPALIVE EMSCRIPTEN_KEEPALIVE
 
 KEEPALIVE
 int get_number_of_players(){

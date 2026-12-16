@@ -42,4 +42,4 @@ jobs:
         run: bun test
 
       - name: Verify npm package contents and size budgets
-        run: npm run check-size
+        run: bun run check-size

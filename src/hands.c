@@ -149,6 +149,7 @@ void set_sole_owner_pick(int player, Hands *hands, int i, int j){ // needs not b
     set_ownership((1 << player), hands, i, j);
 }
 
+KEEPALIVE
 void collapse_piece(int player, Hands *hands, int i, int j){ // collapse piece to the player
     if(certain(hands, i, j) || !possible_possession(player, hands, i, j))
         return;
@@ -160,6 +161,7 @@ void collapse_piece(int player, Hands *hands, int i, int j){ // collapse piece t
     set_ownership((1 << player), hands, i, j);
 }
 
+KEEPALIVE
 void absent_piece(int player, Hands *hands, int i, int j){ // piece is not in the player's hand
     if(!possible_possession(player, hands, i, j) || certain(hands, i, j))
         return;
@@ -259,6 +261,7 @@ int collapse_hand(int player, Hands *hands){
     return 0;
 }
 
+KEEPALIVE
 void emit_collapse(Hands *hands){
     for(int p = 0; p <= NP; p++){
         cascade_collapse(p, hands);

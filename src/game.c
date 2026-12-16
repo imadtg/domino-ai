@@ -2,6 +2,7 @@
 
 double FACTORIAL[DCOUNT + 1];
 
+KEEPALIVE
 void init_fact(){
     FACTORIAL[0] = 1.0;
     for(int i = 1; i <= DCOUNT; i++){
@@ -10,6 +11,7 @@ void init_fact(){
 }
 
 // initialize a game
+KEEPALIVE
 void init_game(Game *g) {
     init_blocks(g->block_set);
     g->snake.head = NULL;
@@ -71,6 +73,7 @@ void print_game(Game *g){
     printf("Pass Counter: %d\n", g->pass_counter);
 }
 
+KEEPALIVE
 void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_pass){
     *n = 0;
     *cant_pass = 0;
@@ -249,6 +252,7 @@ void pick_liquid_update(Game *g){
     unabsent(g);
 }
 
+KEEPALIVE
 void pass(Game *g){
     absent(g);
     emit_collapse(&g->hands);
@@ -287,6 +291,7 @@ void undo_imperfect_pick(Game *g, Hands *prev){
     g->hands = *prev;
 }
 
+KEEPALIVE
 int over(Game *g){
     if(g->pass_counter == NP)
         return 1;

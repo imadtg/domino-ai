@@ -4,10 +4,12 @@
 
 volatile _Atomic int32_t FALLBACK = 0;
 
+KEEPALIVE
 volatile uintptr_t get_fallback_ptr(){
     return (uintptr_t)&FALLBACK;
 }
 
+KEEPALIVE
 int get_fallback(){
     return atomic_load_explicit(&FALLBACK, memory_order_seq_cst);
 }
@@ -16,6 +18,7 @@ void set_fallback(){
     atomic_store_explicit(&FALLBACK, 1, memory_order_seq_cst);
 }
 
+KEEPALIVE
 void reset_fallback(){
     atomic_store_explicit(&FALLBACK, 0, memory_order_seq_cst);
 }

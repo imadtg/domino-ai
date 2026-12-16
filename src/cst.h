@@ -14,5 +14,11 @@
 #define DCOUNT ((PIPS*(PIPS+1))/2) // total number of distinct dominoes
 #define LGCOUNT (DCOUNT/2+1) // this is embarassing
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#define KEEPALIVE EMSCRIPTEN_KEEPALIVE
+#else
+#define KEEPALIVE
+#endif
 
 #endif

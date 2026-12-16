@@ -1,18 +1,4 @@
-let cachedBundleUrl = null;
-let cachedEngine = null;
-
-async function getEngine(bundleUrl) {
-  if (cachedEngine && cachedBundleUrl === bundleUrl) {
-    return cachedEngine;
-  }
-  if (cachedEngine) {
-    cachedEngine.dispose();
-  }
-  const mod = await import(bundleUrl);
-  cachedEngine = await mod.createEngine();
-  cachedBundleUrl = bundleUrl;
-  return cachedEngine;
-}
+let engine = null;
 
 self.onmessage = async (event) => {
   const {
@@ -23,7 +9,10 @@ self.onmessage = async (event) => {
     recoveryDepth = 2,
   } = event.data;
   try {
-    const engine = await getEngine(bundleUrl);
+    if (!engine) {
+      const mod = await import(bundleUrl);
+      engine = await mod.createEngine();
+    }
     engine.initialize(setup);
     for (const move of preMoves) {
       engine.playMove(move);

@@ -136,13 +136,13 @@ function applyTruthPlay(truth, move) {
 }
 
 /**
- * Emergent seeded interleaving fuzzer.
+ * Seeded interleaving & oracle-equivalence fuzzer.
  * Randomly schedules consumer operations (start iterativeDeepening, resume any paused
  * onProgress callback out-of-order, bestMove, cancelSearch, and valid board mutations)
  * against `dut`, checking universal invariants and exact trajectory equivalence against
  * an uninterrupted `oracle` engine fed only the board mutations.
  */
-export async function runEmergentInterleavingFuzzer({
+export async function runInterleavingFuzzer({
   createEngine,
   seed = 0xd0b1405e,
   trials = 30,
@@ -170,7 +170,7 @@ export async function runEmergentInterleavingFuzzer({
 
       const fail = (reason) => {
         throw new Error(
-          `Emergent fuzzer failure (seed=0x${seed.toString(16)} trial=${trial}): ${reason}\n` +
+          `Interleaving fuzzer failure (seed=0x${seed.toString(16)} trial=${trial}): ${reason}\n` +
             `--- DUT trace ---\n${dutTrace.join("\n")}\n` +
             `--- Oracle trace ---\n${oracleTrace.join("\n")}`,
         );
@@ -294,7 +294,7 @@ export async function runEmergentInterleavingFuzzer({
             }
           })
           .catch((err) => {
-            if (err instanceof Error && err.message.startsWith("Emergent fuzzer failure")) {
+            if (err instanceof Error && err.message.startsWith("Interleaving fuzzer failure")) {
               throw err;
             }
             fail(`ID#${searchId} threw unexpectedly: ${err instanceof Error ? err.message : String(err)}`);

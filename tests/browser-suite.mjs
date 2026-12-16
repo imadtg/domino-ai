@@ -1,5 +1,5 @@
 import {
-  runEmergentInterleavingFuzzer,
+  runInterleavingFuzzer,
   runWorkerInterruptFuzzer,
 } from "./fuzz-suite.mjs";
 
@@ -241,8 +241,8 @@ async function runSuiteForBundle(bundle) {
     assert(outcome.recoveredNodes > 0, "post-abort nodes > 0");
   });
 
-  await runCase("emergent seeded interleaving & oracle-equivalence fuzzer", async () => {
-    await runEmergentInterleavingFuzzer({
+  await runCase("seeded interleaving & oracle-equivalence fuzzer", async () => {
+    await runInterleavingFuzzer({
       createEngine,
       seed: 0xd0b1405e,
       trials: 30,
