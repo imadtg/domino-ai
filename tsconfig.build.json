@@ -3,9 +3,10 @@
   "compilerOptions": {
     "noEmit": false,
     "declaration": true,
+    "stripInternal": true,
     "allowImportingTsExtensions": false,
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/engine.ts"]
+  "include": ["src/core.ts", "src/engine.ts", "src/engine.node.ts"]
 }

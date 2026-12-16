@@ -4,28 +4,61 @@
   "description": "A WebAssembly build of the Domino AI engine",
   "license": "MIT",
   "type": "module",
-  "main": "./dist/engine.js",
+  "main": "./dist/engine.node.js",
   "module": "./dist/engine.js",
+  "browser": "./dist/engine.js",
   "types": "./dist/engine.d.ts",
   "exports": {
     ".": {
       "development": {
+        "browser": {
+          "types": "./dist/dev/engine.d.ts",
+          "default": "./dist/dev/engine.js"
+        },
+        "node": {
+          "types": "./dist/dev/engine.node.d.ts",
+          "default": "./dist/dev/engine.node.js"
+        },
+        "default": {
+          "types": "./dist/dev/engine.d.ts",
+          "default": "./dist/dev/engine.js"
+        }
+      },
+      "browser": {
+        "types": "./dist/engine.d.ts",
+        "default": "./dist/engine.js"
+      },
+      "node": {
+        "types": "./dist/engine.node.d.ts",
+        "default": "./dist/engine.node.js"
+      },
+      "default": {
+        "types": "./dist/engine.d.ts",
+        "default": "./dist/engine.js"
+      }
+    },
+    "./debug": {
+      "browser": {
         "types": "./dist/dev/engine.d.ts",
         "default": "./dist/dev/engine.js"
       },
-      "types": "./dist/engine.d.ts",
-      "default": "./dist/engine.js"
-    },
-    "./debug": {
-      "types": "./dist/dev/engine.d.ts",
-      "default": "./dist/dev/engine.js"
+      "node": {
+        "types": "./dist/dev/engine.node.d.ts",
+        "default": "./dist/dev/engine.node.js"
+      },
+      "default": {
+        "types": "./dist/dev/engine.d.ts",
+        "default": "./dist/dev/engine.js"
+      }
     },
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
     "!dist/index.d.mts",
-    "!dist/dev/index.d.mts"
+    "!dist/index.node.d.mts",
+    "!dist/dev/index.d.mts",
+    "!dist/dev/index.node.d.mts"
   ],
   "scripts": {
     "build": "make wasm",

@@ -41,9 +41,9 @@ if (result.status === "success") {
 engine.dispose();
 ```
 
-### Iterative Deepening & Web Workers
+### Iterative Deepening, Workers & Runtimes
 
-Use `iterativeDeepening(onProgress)` to stream deeper search results progressively. Because the WASM module uses `SharedArrayBuffer`, another thread can interrupt the ongoing search immediately with `Atomics.store(engine.cancelFlag, 0, 1)` (see [tests/cancel-worker.mjs](tests/cancel-worker.mjs) for a full Web Worker example):
+Use `iterativeDeepening(onProgress)` to stream deeper search results progressively. Because the WASM module uses `SharedArrayBuffer`, another thread can interrupt the ongoing search immediately with `Atomics.store(engine.cancelFlag, 0, 1)` (see [tests/cancel-worker.mjs](tests/cancel-worker.mjs) for a Web Worker example and [tests/node-cancel-worker.mjs](tests/node-cancel-worker.mjs) for Node.js `worker_threads`):
 
 ```ts
 await engine.iterativeDeepening((progress) => {
@@ -52,6 +52,8 @@ await engine.iterativeDeepening((progress) => {
   }
 });
 ```
+
+`domino-ai` ships separate conditional exports for browsers/Web Workers (`"browser"` / `"default"`) and Node.js/Bun (`"node"`), sharing the same `.wasm` binary with zero Node built-ins in browser bundles.
 
 Pages loading the engine in browsers must serve cross-origin isolation headers for `SharedArrayBuffer`:
 
