@@ -92,21 +92,8 @@ Move *alloc_move(){
 }
 
 KEEPALIVE
-void pick_all_boneyard(Game *game){
-    Move pick_all_of_boneyard;
-    pick_all_of_boneyard.type = IMPERFECT_PICK;
-    pick_all_of_boneyard.imperfect_pick.count = game->hands.hand_sizes[BONEYARD];
-    imperfect_pick(game, pick_all_of_boneyard);
-}
-
-KEEPALIVE
 int get_hand_size(Game *game, int player){
     return game->hands.hand_sizes[player];
-}
-
-KEEPALIVE
-Move *get_move_by_index(Move move_array[], int index){
-    return &move_array[index];
 }
 
 KEEPALIVE
@@ -122,11 +109,6 @@ void perfect_pick_by_pointer(Game *game, Move *move){
 KEEPALIVE
 void imperfect_pick_by_pointer(Game *game, Move *move){
     imperfect_pick(game, *move);
-}
-
-KEEPALIVE
-Snake *get_snake(Game *game){
-    return &game->snake;
 }
 
 KEEPALIVE
@@ -190,16 +172,6 @@ enum Type get_RIGHT(){
 KEEPALIVE
 enum Type get_PERFECT_PICK(){
     return PERFECT_PICK;
-}
-
-KEEPALIVE
-enum Type get_IMPERFECT_PICK(){
-    return IMPERFECT_PICK;
-}
-
-KEEPALIVE
-enum Type get_PASS(){
-    return PASS;
 }
 
 KEEPALIVE

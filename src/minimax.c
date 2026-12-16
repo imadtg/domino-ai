@@ -2,31 +2,20 @@
 #include <stdatomic.h>
 #include <stdint.h>
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten/emscripten.h>
-#define KEEPALIVE EMSCRIPTEN_KEEPALIVE
-#else
-#define KEEPALIVE
-#endif
-
 volatile _Atomic int32_t FALLBACK = 0;
 
-KEEPALIVE
 volatile uintptr_t get_fallback_ptr(){
     return (uintptr_t)&FALLBACK;
 }
 
-KEEPALIVE
 int get_fallback(){
-    return atomic_load_explicit(&FALLBACK, memory_order_seq_cst);;
+    return atomic_load_explicit(&FALLBACK, memory_order_seq_cst);
 }
 
-KEEPALIVE
 void set_fallback(){
     atomic_store_explicit(&FALLBACK, 1, memory_order_seq_cst);
 }
 
-KEEPALIVE
 void reset_fallback(){
     atomic_store_explicit(&FALLBACK, 0, memory_order_seq_cst);
 }
@@ -54,7 +43,6 @@ float min(float x, float y){
     return y;
 }
 
-KEEPALIVE
 float endgame_evaluation(Game *g){
     int weights[NP] = {0};
     for(int i = 0; i < NP; i++) {

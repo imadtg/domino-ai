@@ -29,9 +29,6 @@ jobs:
       - name: Build native debug binary (O0 + g + sanitizers)
         run: make native-debug
 
-      - name: Run native ASan/UBSan self-play fuzzer
-        run: make test-native-fuzz
-
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
 

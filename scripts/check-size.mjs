@@ -2,13 +2,13 @@ import { appendFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
 const BUDGETS = [
-  { key: "dist/index.mjs", label: "dist/index.mjs (prod JS glue)", maxBytes: 18_000 },
-  { key: "dist/index.wasm", label: "dist/index.wasm (prod WASM)", maxBytes: 95_000 },
-  { key: "dist/engine.js", label: "dist/engine.js (prod TS facade)", maxBytes: 14_000 },
-  { key: "dist/dev/index.mjs", label: "dist/dev/index.mjs (dev JS glue)", maxBytes: 90_000 },
-  { key: "dist/dev/index.wasm", label: "dist/dev/index.wasm (dev WASM)", maxBytes: 380_000 },
-  { key: "__packed__", label: "Packed tarball (.tgz)", maxBytes: 225_000 },
-  { key: "__unpacked__", label: "Unpacked package total", maxBytes: 620_000 },
+  { key: "dist/index.mjs", label: "dist/index.mjs (prod JS glue)", maxBytes: 14_000 },
+  { key: "dist/index.wasm", label: "dist/index.wasm (prod WASM)", maxBytes: 55_000 },
+  { key: "dist/engine.js", label: "dist/engine.js (prod TS facade)", maxBytes: 12_000 },
+  { key: "dist/dev/index.mjs", label: "dist/dev/index.mjs (dev JS glue)", maxBytes: 80_000 },
+  { key: "dist/dev/index.wasm", label: "dist/dev/index.wasm (dev WASM)", maxBytes: 330_000 },
+  { key: "__packed__", label: "Packed tarball (.tgz)", maxBytes: 185_000 },
+  { key: "__unpacked__", label: "Unpacked package total", maxBytes: 530_000 },
 ];
 
 function formatKB(bytes) {
