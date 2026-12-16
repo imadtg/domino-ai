@@ -104,7 +104,7 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
     return heuristic_evaluation(g) + sign * pick_loss;
 }
 
-void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int skip, int *nodes, float (*ai_function)(Game *, int, int, int *)){
+void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int skip, int root_turn, int *nodes){
     *prob = pass_probability_from_num_moves(g, n);
     if(*prob != 0){
         if(boneyard_is_pickable(&g->hands)){ // we have to handle picking from the boneyard
@@ -113,7 +113,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                 pick_all_of_boneyard.type = IMPERFECT_PICK;
                 pick_all_of_boneyard.imperfect_pick.count = g->hands.hand_sizes[BONEYARD];
                 imperfect_pick(g, pick_all_of_boneyard);
-                *pass_score = ai_function(g, depth, skip, nodes);
+                *pass_score = expectiminimax(g, depth, skip, root_turn, nodes);
                 undo_imperfect_pick(g, anchor);
             } else {
                 absence_event(g);
@@ -124,14 +124,14 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         get_perfect_picking_moves(g, picking_moves, &nperf);
                     if(nperf == 1){
                         perfect_pick(g, picking_moves[0]);
-                        *pass_score = ai_function(g, depth, skip, nodes);
+                        *pass_score = expectiminimax(g, depth, skip, root_turn, nodes);
                         undo_perfect_pick(g, anchor);
                     } else {
                         *pass_score = pick_loss_evaluation(g);
                     }
                 } else {
                     Hands post_absence = g->hands;
-                    if(hand_is_solid(BONEYARD, &g->hands) || g->turn == SELF){ // do not introduce uncertainty by doing imperfect picks if either boneyard is known or it is our turn.
+                    if(hand_is_solid(BONEYARD, &g->hands) || g->turn == root_turn){ // do not introduce uncertainty by doing imperfect picks if either boneyard is known or it is the root player's turn.
                         Move perfect_picking_moves[g->hands.liquid_groups[BONEYARD].size + g->hands.solid_groups[BONEYARD].size];
                         int nperf;
                         get_perfect_picking_moves(g, perfect_picking_moves, &nperf);
@@ -139,7 +139,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         if(nperf > 0){
                             for(int i = 0; i < nperf; i++){
                                 perfect_pick(g, perfect_picking_moves[i]);
-                                *pass_score += ai_function(g, depth - 1, skip, nodes);
+                                *pass_score += expectiminimax(g, depth - 1, skip, root_turn, nodes);
                                 undo_perfect_pick(g, &post_absence);
                             }
                             *pass_score /= nperf;
@@ -153,7 +153,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         if(nplayperf > 0){
                             for(int i = 0; i < nplayperf; i++){
                                 perfect_pick(g, playable_perfect_picking_moves[i]);
-                                pick_playable_score += ai_function(g, depth - 1, skip, nodes);
+                                pick_playable_score += expectiminimax(g, depth - 1, skip, root_turn, nodes);
                                 undo_perfect_pick(g, &post_absence);
                             }
                             pick_playable_score /= nplayperf;
@@ -163,7 +163,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                             pick_unplayable.type = IMPERFECT_PICK;
                             pick_unplayable.imperfect_pick.count = 1;
                             imperfect_pick(g, pick_unplayable);
-                            pick_unplayable_score = ai_function(g, depth - 1 ,skip, nodes);
+                            pick_unplayable_score = expectiminimax(g, depth - 1, skip, root_turn, nodes);
                             undo_imperfect_pick(g, &post_absence);
                         }
                         *pass_score = unplayable_prob * pick_unplayable_score + (1 - unplayable_prob) * pick_playable_score;
@@ -173,13 +173,46 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
             }
         } else {
             pass(g);
-            *pass_score = ai_function(g, depth, skip, nodes);
+            *pass_score = expectiminimax(g, depth, skip, root_turn, nodes);
             undo_pass(g, anchor);
         }
     }
 }
 
-float minimax(Game *g, int depth, int skip, int *nodes){
+typedef struct {
+    float score;
+    int is_certain;
+    int is_symmetric;
+} ScoredMove;
+
+static float expected_score_from_sorted(const ScoredMove sorted[], int n, int liquid_size, int collapsing_size){
+    float scores[MAX_NUM_PLY_MOVE];
+    int seen_symmetric = 0;
+    int uniq_len = 0;
+
+    for(int i = 0; i < n; i++){
+        if(sorted[i].is_symmetric){
+            if(seen_symmetric)
+                continue;
+            seen_symmetric = 1;
+        }
+        scores[uniq_len] = sorted[i].score;
+        if(sorted[i].is_certain || (liquid_size - uniq_len) == collapsing_size){
+            uniq_len++;
+            break;
+        }
+        uniq_len++;
+    }
+
+    float acc = scores[uniq_len - 1];
+    for(int i = uniq_len - 2; i >= 0; i--){
+        float prob_owned = (float) collapsing_size / (liquid_size - i);
+        acc = prob_owned * scores[i] + (1.0f - prob_owned) * acc;
+    }
+    return acc;
+}
+
+float expectiminimax(Game *g, int depth, int skip, int root_turn, int *nodes){
     if(get_fallback())
         return 0;
     (*nodes)++;
@@ -190,80 +223,50 @@ float minimax(Game *g, int depth, int skip, int *nodes){
     int n, cant_pass, pc = g->pass_counter;
     Move moves[MAX_NUM_PLY_MOVE];
     Hands anchor = g->hands;
-    float pass_score = 0, prob = 0, score, best_score;
+    float pass_score = 0, prob = 0, best_score;
     get_playing_moves(g, moves, &n, &cant_pass);
     if(!cant_pass){
-        process_absence(g, &anchor, &pass_score, &prob, n, depth, skip, nodes, minimax);
-    }
-    if(g->turn){
-        best_score = -FLT_MAX;
-        for(int i = 0; i < n; i++){
-            play_move(g, moves[i]);
-            score = minimax(g, depth - 1, skip, nodes);
-            unplay_move(g, moves[i], &anchor, pc);
-            best_score = max(best_score, score);
-        }
-    } else {
-        best_score = FLT_MAX;
-        for(int i = 0; i < n; i++){
-            play_move(g, moves[i]);
-            score = minimax(g, depth - 1, skip, nodes);
-            unplay_move(g, moves[i], &anchor, pc);
-            best_score = min(best_score, score);
-        }
-    }
-    return prob * pass_score + (1 - prob) * best_score; 
-}
-
-float expected_score_from_heap(Game *g, Heap *h, int liquid_size, int collapsing_size){
-    HeapElt e = heap_extract(h);
-    if(certain(&g->hands, e.move.play.left, e.move.play.right) || liquid_size == collapsing_size || !can_extract(h))
-        return e.score;
-    float probability_of_ownership = (float) collapsing_size / liquid_size;
-    return probability_of_ownership * e.score + (1 - probability_of_ownership) * expected_score_from_heap(g, h, liquid_size - 1, collapsing_size);
-}
-
-float expectiminimax(Game *g, int depth, int skip, int *nodes){
-    if(get_fallback())
-        return 0;
-    (*nodes)++;
-    if(over(g))
-        return endgame_evaluation(g);
-    if(depth == 0)
-        return heuristic_evaluation(g);
-    int n, cant_pass, pc = g->pass_counter;
-    Move moves[MAX_NUM_PLY_MOVE];
-    Heap move_heap;
-    Hands anchor = g->hands;
-    float pass_score = 0, prob = 0, score, best_score;
-    get_playing_moves(g, moves, &n, &cant_pass);
-    if(!cant_pass){
-        process_absence(g, &anchor, &pass_score, &prob, n, depth, skip, nodes, expectiminimax);
+        process_absence(g, &anchor, &pass_score, &prob, n, depth, skip, root_turn, nodes);
     }
     if(n == 0) return pass_score;
-    init_heap(&move_heap, n, g->turn ? greater_than : less_than);
-    if(g->turn){
+    int maximizing = g->turn != 0;
+    if(hand_is_solid(g->turn, &g->hands)){
+        best_score = maximizing ? -FLT_MAX : FLT_MAX;
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
-            score = expectiminimax(g, depth - 1, skip, nodes);
+            float score = expectiminimax(g, depth - 1, skip, root_turn, nodes);
             unplay_move(g, moves[i], &anchor, pc);
-            heap_insert(&move_heap, moves[i], i, score, symmetric_non_double_move(&g->snake, moves[i]));
+            best_score = maximizing ? max(best_score, score) : min(best_score, score);
         }
-        best_score = expected_score_from_heap(g, &move_heap, g->hands.liquid_groups[g->turn].size, g->hands.hand_sizes[g->turn] - g->hands.solid_groups[g->turn].size);
     } else {
+        ScoredMove sorted[MAX_NUM_PLY_MOVE];
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
-            score = expectiminimax(g, depth - 1, skip, nodes);
+            float score = expectiminimax(g, depth - 1, skip, root_turn, nodes);
             unplay_move(g, moves[i], &anchor, pc);
-            heap_insert(&move_heap, moves[i], i, score, symmetric_non_double_move(&g->snake, moves[i]));
+            ScoredMove entry = {
+                .score = score,
+                .is_certain = certain(&g->hands, moves[i].play.left, moves[i].play.right),
+                .is_symmetric = symmetric_non_double_move(&g->snake, moves[i]),
+            };
+            int j = i;
+            while(j > 0 && (maximizing ? (entry.score > sorted[j - 1].score) : (entry.score < sorted[j - 1].score))){
+                sorted[j] = sorted[j - 1];
+                j--;
+            }
+            sorted[j] = entry;
         }
-        best_score = expected_score_from_heap(g, &move_heap, g->hands.liquid_groups[g->turn].size, g->hands.hand_sizes[g->turn] - g->hands.solid_groups[g->turn].size);
+        best_score = expected_score_from_sorted(
+            sorted,
+            n,
+            g->hands.liquid_groups[g->turn].size,
+            g->hands.hand_sizes[g->turn] - g->hands.solid_groups[g->turn].size
+        );
     }
-    free_heap(&move_heap);
-    return prob * pass_score + (1 - prob) * best_score; 
+    return prob * pass_score + (1 - prob) * best_score;
 }
 
-Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int skip, int *nodes, float (*ai_function)(Game *, int, int, int *)){
+Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int skip, int *nodes){
     float dummy_scores[n];
     int dummy_nodes;
     if(scores == NULL)
@@ -272,13 +275,14 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int skip
         nodes = &dummy_nodes;
     Move best_move;
     int pc = g->pass_counter;
+    int root_turn = g->turn;
     Hands anchor = g->hands;
     float best_score, score;
-    if(g->turn){
+    if(root_turn){
         best_score = -FLT_MAX;
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
-            score = ai_function(g, depth - 1, skip, nodes);
+            score = expectiminimax(g, depth - 1, skip, root_turn, nodes);
             scores[i] = score;
             unplay_move(g, moves[i], &anchor, pc);
             if(score > best_score){
@@ -290,7 +294,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int skip
         best_score = FLT_MAX;
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
-            score = ai_function(g, depth - 1, skip, nodes);
+            score = expectiminimax(g, depth - 1, skip, root_turn, nodes);
             scores[i] = score;
             unplay_move(g, moves[i], &anchor, pc);
             if(score < best_score){
@@ -303,11 +307,11 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int skip
 }
 
 #ifdef _WIN32
-Move iterative_deepening(Game *g, Move moves[], int n, int skip, float (*ai_function)(Game *, int, int, int *)){
+Move iterative_deepening(Game *g, Move moves[], int n, int skip){
     SetConsoleCtrlHandler((PHANDLER_ROUTINE)interrupt_search, TRUE);
     int depth = 1, nodes = 0, prev_nodes = 0;
     float scores[n], last_scores[n];
-    Move best = best_move(g, moves, scores, n, depth, skip, &nodes, ai_function), last_best;
+    Move best = best_move(g, moves, scores, n, depth, skip, &nodes), last_best;
     while(!get_fallback() && prev_nodes < nodes){
         last_best = best;
         prev_nodes = nodes;
@@ -318,7 +322,7 @@ Move iterative_deepening(Game *g, Move moves[], int n, int skip, float (*ai_func
         printf("depth: %d, best move = [%d|%d] %d, nodes: %d\n", depth, last_best.play.left, last_best.play.right, last_best.type, prev_nodes);
         depth++;
         nodes = 0;
-        best = best_move(g, moves, scores, n, depth, skip, &nodes, ai_function);
+        best = best_move(g, moves, scores, n, depth, skip, &nodes);
     }
     reset_fallback();
     for(int i = 0; i < n; i++)
