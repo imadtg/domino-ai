@@ -1,14 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import createEngine, {
   type GameSetup,
   type IterativeDeepeningProgressInfo,
@@ -36,7 +27,7 @@ const OPENING_SETUP: GameSetup = {
   ],
 };
 
-describe("Node.js, Bun, and conditional exports", () => {
+describe("Node.js and Bun runtime support", () => {
   test("works directly in Bun via package exports (prod + debug)", async () => {
     for (const factory of [createEngine, createDebugEngine]) {
       const engine = await factory({ print: () => {} });
@@ -91,7 +82,7 @@ describe("Node.js, Bun, and conditional exports", () => {
     }
   }, 30_000);
 
-  test("resolves development condition to dev node entry in Node.js", async () => {
+  test("resolves development condition to dev entry in Node.js", async () => {
     const proc = Bun.spawn(
       [
         "node",
@@ -111,62 +102,6 @@ describe("Node.js, Bun, and conditional exports", () => {
       proc.exited,
     ]);
     expect(exitCode, stderr).toBe(0);
-    expect(stdout.trim()).toEndWith("/dist/dev/engine.node.js");
-  });
-
-  test("browser bundler resolves browser-only entry with zero Node built-ins", async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "domino-ai-bundle-"));
-    try {
-      mkdirSync(join(tmpDir, "node_modules"), { recursive: true });
-      symlinkSync(REPO_ROOT, join(tmpDir, "node_modules", "domino-ai"), "dir");
-
-      const entry = join(tmpDir, "entry.ts");
-      writeFileSync(
-        entry,
-        [
-          'import createProd from "domino-ai";',
-          'import createDev from "domino-ai/debug";',
-          "export { createProd, createDev };",
-        ].join("\n"),
-      );
-
-      const browserBuild = await Bun.build({
-        entrypoints: [entry],
-        target: "browser",
-        format: "esm",
-      });
-      expect(browserBuild.success).toBe(true);
-      const browserCode = await browserBuild.outputs[0].text();
-
-      for (const forbidden of [
-        "node:fs",
-        "node:module",
-        "node:path",
-        "node:url",
-        "createRequire",
-      ]) {
-        expect(browserCode).not.toContain(forbidden);
-      }
-
-      const nodeBuild = await Bun.build({
-        entrypoints: [entry],
-        target: "node",
-        format: "esm",
-      });
-      expect(nodeBuild.success).toBe(true);
-      const nodeCode = await nodeBuild.outputs[0].text();
-      expect(nodeCode).toContain("node:fs");
-      expect(nodeCode).toContain("node:module");
-
-      // Also double-check raw browser Emscripten glue files on disk
-      for (const rel of ["dist/index.mjs", "dist/dev/index.mjs"]) {
-        const raw = readFileSync(resolve(REPO_ROOT, rel), "utf8");
-        expect(raw).not.toContain("node:fs");
-        expect(raw).not.toContain("node:module");
-        expect(raw).not.toContain("createRequire");
-      }
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
+    expect(stdout.trim()).toEndWith("/dist/dev/engine.js");
   });
 });

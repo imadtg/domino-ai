@@ -53,9 +53,7 @@ await engine.iterativeDeepening((progress) => {
 });
 ```
 
-`domino-ai` ships separate conditional exports for browsers/Web Workers (`"browser"` / `"default"`) and Node.js/Bun (`"node"`), sharing the same `.wasm` binary with zero Node built-ins in browser bundles.
-
-Pages loading the engine in browsers must serve cross-origin isolation headers for `SharedArrayBuffer`:
+Works in browsers, Web Workers, Node.js, and Bun. Pages loading the engine in browsers must serve cross-origin isolation headers for `SharedArrayBuffer`:
 
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Embedder-Policy: require-corp`
