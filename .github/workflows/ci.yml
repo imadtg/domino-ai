@@ -38,8 +38,8 @@ jobs:
       - name: Typecheck TypeScript facade and tests
         run: bun run typecheck
 
-      - name: Run WASM engine tests
+      - name: Run WASM engine tests and fuzzer
         run: bun test
 
-      - name: Verify npm package contents
-        run: npm pack --dry-run
+      - name: Verify npm package contents and size budgets
+        run: bun run check-size

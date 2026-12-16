@@ -1,12 +1,5 @@
 #include "game.h"
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten/emscripten.h>
-#define KEEPALIVE EMSCRIPTEN_KEEPALIVE
-#else
-#define KEEPALIVE
-#endif
-
 double FACTORIAL[DCOUNT + 1];
 
 KEEPALIVE
@@ -27,7 +20,6 @@ void init_game(Game *g) {
     init_hands(&g->hands);
 }
 
-KEEPALIVE
 int playable_move(Snake *s, enum Type type, int left, int right) {
     if(s->head == NULL)
         return 1;
@@ -61,7 +53,6 @@ int playable_domino(Snake *s, int left, int right) {
             || right == s->head->domino.right || right == s->tail->domino.left;
 }
 
-KEEPALIVE
 int is_passing(Game *g, int player){ // test whether a player will pass if given the turn for certain
     int left = g->snake.tail->domino.left;
     int right = g->snake.head->domino.right;
@@ -72,7 +63,6 @@ int is_passing(Game *g, int player){ // test whether a player will pass if given
     return 1;
 }
 
-KEEPALIVE
 void print_game(Game *g){
     printf("-------------------------------------------------------------\n");
     // print the hands then the snake.
@@ -125,7 +115,6 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
     }
 }
 
-KEEPALIVE
 void get_perfect_picking_moves(Game *g, Move moves[], int *n){
     *n = 0;
     if(g->hands.hand_sizes[BONEYARD] == 0)
@@ -148,7 +137,6 @@ void deb(Game *g){
     get_playable_perfect_picking_moves(g, perf, &n);
 }
 
-KEEPALIVE
 void get_playable_perfect_picking_moves(Game *g, Move moves[], int *n){
     *n = 0;
     if(g->hands.hand_sizes[BONEYARD] == 0)
@@ -165,7 +153,6 @@ void get_playable_perfect_picking_moves(Game *g, Move moves[], int *n){
     }
 }
 
-KEEPALIVE
 float pick_unplayable_domino_probability_from_moves(Game *g, Move play_perf[], int nplayperf){
     int nplaysolid = 0, nplayliquid = 0;
     for(int i = 0; i < nplayperf; i++){
@@ -187,7 +174,6 @@ float pick_unplayable_domino_probability(Game *g, int n_solid, int n_liquid){ //
     return liquid_prob + solid_prob;
 }
 
-KEEPALIVE
 float pass_probability_from_num_moves(Game *g, int n){
     if(g->snake.head == NULL)
         return 0.0f;
@@ -230,16 +216,12 @@ void absent(Game *g){ // this makes all playable dominoes not in this hand, used
     int right = g->snake.head->domino.right;
     if(left == right){
         for(int i = 0; i < PIPS; i++){
-            //printf("clearing %d %d\n", i, left);
             absent_piece(g->turn, &g->hands, i, left);
-            //print_hand(&g->hands, g->turn);
         }
     } else {
         for(int i = 0; i < PIPS; i++){
-            //printf("clearing %d %d and %d %d\n", i, left, right, i);
             absent_piece(g->turn, &g->hands, i, left);
             absent_piece(g->turn, &g->hands, i, right);
-            //print_hand(&g->hands, g->turn);
         }
     }
 }
@@ -259,9 +241,7 @@ void unabsent(Game *g){ // this isn't the inverse of the function above, this fu
     for(int i = 0; i < PIPS; i++){
         for(int j = 0; j <= i; j++){
             if(i != left && i != right && j != left && j != right && possible_possession(BONEYARD, &g->hands, i, j)){
-                //printf("setting %d %d\n", i, j);
                 set_possible_owner_pick(g->turn, &g->hands, i, j);
-                //print_hand(&g->hands, g->turn);
             }
         }
     }

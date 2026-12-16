@@ -80,8 +80,8 @@ export async function createEngine(
   m._init_fact();
   const fallbackAddr = m._get_fallback_ptr();
   let gamePtr = allocGame();
-  let stateVersion = 0;
-  let searchVersion = 0;
+  let stateEpoch = 0;
+  let searchEpoch = 0;
 
   function allocGame(): number {
     const ptr = m._alloc_game();
@@ -225,7 +225,7 @@ export async function createEngine(
 
       m._free_game(gamePtr);
       gamePtr = allocGame();
-      stateVersion++;
+      stateEpoch++;
 
       allHands.forEach(({ count }, playerIndex) =>
         m._set_hand_size(gamePtr, playerIndex, count),
@@ -255,12 +255,12 @@ export async function createEngine(
         );
         m._play_move_by_pointer(gamePtr, movePtr);
       });
-      stateVersion++;
+      stateEpoch++;
     },
 
     pass(): void {
       m._pass(gamePtr);
-      stateVersion++;
+      stateEpoch++;
     },
 
     perfectPick(piece: Piece): void {
@@ -274,7 +274,7 @@ export async function createEngine(
         );
         m._perfect_pick_by_pointer(gamePtr, movePtr);
       });
-      stateVersion++;
+      stateEpoch++;
     },
 
     imperfectPick(count: number): void {
@@ -282,12 +282,12 @@ export async function createEngine(
         m._populate_imperfect_picking_move(movePtr, count);
         m._imperfect_pick_by_pointer(gamePtr, movePtr);
       });
-      stateVersion++;
+      stateEpoch++;
     },
 
     // clears any prior cancellation flag before starting a fresh single-depth search
     bestMove(depth: number): AiSearchResult {
-      searchVersion++;
+      searchEpoch++;
       m._reset_fallback();
       return searchDepth(depth);
     },
@@ -298,8 +298,8 @@ export async function createEngine(
         progressInfo: IterativeDeepeningProgressInfo,
       ) => void | Promise<void>,
     ): Promise<void> {
-      const startVersion = stateVersion;
-      const startSearchVersion = ++searchVersion;
+      const startStateEpoch = stateEpoch;
+      const startSearchEpoch = ++searchEpoch;
       m._reset_fallback();
       let currentDepth = 1;
       let lastNumberOfExploredNodes = 0;
@@ -316,8 +316,8 @@ export async function createEngine(
           depth: currentDepth,
         });
         if (
-          stateVersion !== startVersion ||
-          searchVersion !== startSearchVersion
+          stateEpoch !== startStateEpoch ||
+          searchEpoch !== startSearchEpoch
         ) {
           await onProgress({ status: "interrupted" });
           return;
@@ -338,7 +338,7 @@ export async function createEngine(
       if (gamePtr) {
         m._free_game(gamePtr);
         gamePtr = 0;
-        stateVersion++;
+        stateEpoch++;
       }
     },
   };

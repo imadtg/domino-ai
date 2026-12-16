@@ -1,12 +1,5 @@
 #include "hands.h"
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten/emscripten.h>
-#define KEEPALIVE EMSCRIPTEN_KEEPALIVE
-#else
-#define KEEPALIVE
-#endif
-
 int calc_solid_weight(int player, Hands *hands){
     int w = 0;
     for(int i = 0; i < PIPS; i++){
@@ -99,7 +92,6 @@ void and_ownership(int value, Hands *hands, int i, int j){
     hands->ownership[j][i] &= value;
 }
 
-KEEPALIVE
 int possible_possession(int player, Hands *hands, int i, int j){
     return hands->ownership[i][j] & (1 << player);
 }
@@ -123,12 +115,10 @@ int sole_owner(Hands *hands, int i, int j){
     return __builtin_ctz(hands->ownership[i][j]);
 }
 
-KEEPALIVE
 int hand_is_solid(int player, Hands *hands){
     return hands->liquid_groups[player].size == 0;
 }
 
-KEEPALIVE
 int hand_is_liquid(int player, Hands *hands){
     return hands->solid_groups[player].size == 0;
 }
@@ -137,7 +127,6 @@ int hand_is_empty(int player, Hands *hands){
     return hands->hand_sizes[player] == 0;
 }
 
-KEEPALIVE
 int boneyard_is_pickable(Hands *hands){
 #if BLOCK
     return 0;
@@ -294,16 +283,13 @@ float weight(Hands *hands, int player){
 }
 
 void print_hand(Hands *hands, int player) {
-    int max = 0, min = 0;
     if(player == BONEYARD) printf("Boneyard:");
     else printf("Player %d:", player);
     for(int i = 0; i < PIPS; i++) {
         for(int j = 0; j <= i; j++) {
             if(possible_possession(player, hands, i, j)){
-                max++;
                 printf(" [%d|%d]", i, j);
                 if(certain(hands, i, j)){
-                    min++;
                     printf("*");
                 }
             }
@@ -322,7 +308,6 @@ void print_hands(Hands *hands){
     }
 }
 
-KEEPALIVE
 void get_hand_sizes(Hands *hands) {
     // TODO: allow silent games
     for(int i = 0; i < NP; i++){

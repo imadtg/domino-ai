@@ -59,8 +59,10 @@ void start(){
             printf("give move type (left = %d, right = %d, perf pick = %d, imp pick = %d, pass = %d)(AI = -1): ", LEFT, RIGHT, PERFECT_PICK, IMPERFECT_PICK, PASS);
         else
             printf("give move type (left = %d, right = %d)(AI = -1): ", LEFT, RIGHT);
-        scanf("%d", &move.type);
-        switch(move.type){
+        int move_type;
+        scanf("%d", &move_type);
+        move.type = (enum Type)move_type;
+        switch(move_type){
         case LEFT:
         case RIGHT:
             scanf("%d %d", &move.play.left, &move.play.right);
@@ -108,7 +110,9 @@ void start(){
                 break;
             }
             printf("give ai mode (pessimist = %d, expect = %d): ", PESSIMIST, EXPECT);
-            scanf("%d", &ai_mode);
+            int ai_mode_input;
+            scanf("%d", &ai_mode_input);
+            ai_mode = (enum Mode)ai_mode_input;
             printf("skip exploring picking positions?: ");
             scanf("%d", &skip);
             printf("give depth of search (0 is iterative deepening (windows only), negative is infinite): ");

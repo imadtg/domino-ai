@@ -2,13 +2,6 @@
 #include <stdatomic.h>
 #include <stdint.h>
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten/emscripten.h>
-#define KEEPALIVE EMSCRIPTEN_KEEPALIVE
-#else
-#define KEEPALIVE
-#endif
-
 volatile _Atomic int32_t FALLBACK = 0;
 
 KEEPALIVE
@@ -18,10 +11,9 @@ volatile uintptr_t get_fallback_ptr(){
 
 KEEPALIVE
 int get_fallback(){
-    return atomic_load_explicit(&FALLBACK, memory_order_seq_cst);;
+    return atomic_load_explicit(&FALLBACK, memory_order_seq_cst);
 }
 
-KEEPALIVE
 void set_fallback(){
     atomic_store_explicit(&FALLBACK, 1, memory_order_seq_cst);
 }
@@ -54,7 +46,6 @@ float min(float x, float y){
     return y;
 }
 
-KEEPALIVE
 float endgame_evaluation(Game *g){
     int weights[NP] = {0};
     for(int i = 0; i < NP; i++) {
@@ -158,9 +149,6 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         int nplayperf;
                         get_playable_perfect_picking_moves(g, playable_perfect_picking_moves, &nplayperf);
                         float unplayable_prob = pick_unplayable_domino_probability_from_moves(g, playable_perfect_picking_moves, nplayperf);
-                        //print_game(g);
-                        //print_picking_moves(playable_perfect_picking_moves, nplayperf);
-                        //printf("Probability of picking unplayable move : %f", unplayable_prob);
                         float pick_playable_score = 0, pick_unplayable_score = 0;
                         if(nplayperf > 0){
                             for(int i = 0; i < nplayperf; i++){

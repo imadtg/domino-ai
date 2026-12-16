@@ -1,3 +1,8 @@
+import {
+  runInterleavingFuzzer,
+  runWorkerInterruptFuzzer,
+} from "./fuzz-suite.mjs";
+
 function assert(cond, msg) {
   if (!cond) throw new Error(msg || "Assertion failed");
 }
@@ -106,20 +111,6 @@ async function runSuiteForBundle(bundle) {
       assertEqual(engine.isOver, false, "not over yet");
       engine.playMove({ piece: { left: 6, right: 2 }, side: "right" });
       assertEqual(engine.isOver, true, "game over");
-
-      // Mid-search board mutation during await onProgress must abort cleanly via stateVersion
-      engine.initialize({
-        turn: 1,
-        hands: [{ count: 7 }, { count: 7, knownPieces: SELF_HAND }],
-      });
-      const idStatuses = [];
-      await engine.iterativeDeepening(async (info) => {
-        idStatuses.push(info.status);
-        if (info.status === "ongoing" && info.depth === 1) {
-          engine.playMove(info.searchResult.bestMove);
-        }
-      });
-      assertEqual(idStatuses.join(","), "ongoing,interrupted", "stateVersion interrupts mid-search mutation");
     } finally {
       engine.dispose();
     }
@@ -248,6 +239,24 @@ async function runSuiteForBundle(bundle) {
     assert(outcome.maxOngoingDepth >= 3, `worker depth >= 3 (got ${outcome.maxOngoingDepth})`);
     assertEqual(outcome.recoveredStatus, "success", "post-abort recovery");
     assert(outcome.recoveredNodes > 0, "post-abort nodes > 0");
+  });
+
+  await runCase("seeded interleaving & oracle-equivalence fuzzer", async () => {
+    await runInterleavingFuzzer({
+      createEngine,
+      seed: 0xd0b1405e,
+      trials: 30,
+      stepsPerTrial: 40,
+    });
+  });
+
+  await runCase("cross-thread Web Worker jittered-interrupt fuzzer (18 interrupts)", async () => {
+    await runWorkerInterruptFuzzer({
+      createEngine,
+      bundleUrl: bundle.url,
+      seed: 0x51a7beef,
+      iterations: 18,
+    });
   });
 
   return results;

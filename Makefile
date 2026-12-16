@@ -40,14 +40,13 @@ ENGINE_TARGET = dist/engine.js
 ENGINE_DEV_TARGET = dist/dev/engine.js
 
 NATIVE_CFLAGS = -c -Wall -O3 -flto
-NATIVE_LDFLAGS = -O3 -flto -lm
+NATIVE_LDFLAGS = -O3 -flto
 
 NATIVE_DEBUG_CFLAGS = -c -Wall -O0 -g $(NATIVE_DEBUG_SANITIZERS)
-NATIVE_DEBUG_LDFLAGS = -O0 -g $(NATIVE_DEBUG_SANITIZERS) -lm
+NATIVE_DEBUG_LDFLAGS = -O0 -g $(NATIVE_DEBUG_SANITIZERS)
 
-WASM_EXPORTS = _init_fact,_init_game,_get_playing_moves,_over,_pass,_collapse_piece,_absent_piece,_emit_collapse
 WASM_COMMON_CFLAGS = -c -Wall -sSHARED_MEMORY
-WASM_COMMON_LDFLAGS = -lm -sNO_EXIT_RUNTIME -sEXPORTED_FUNCTIONS=$(WASM_EXPORTS) -sEXPORTED_RUNTIME_METHODS=wasmMemory -sFILESYSTEM=0 -sENVIRONMENT=web,webview,worker,node -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sSHARED_MEMORY --emit-tsd index.d.mts
+WASM_COMMON_LDFLAGS = -sNO_EXIT_RUNTIME -sEXPORTED_RUNTIME_METHODS=wasmMemory -sFILESYSTEM=0 -sENVIRONMENT=web,webview,worker,node -sEXPORT_NAME="createModule" -sMODULARIZE -sEXPORT_ES6 -sSHARED_MEMORY --emit-tsd index.d.mts
 
 WASM_CFLAGS = $(WASM_COMMON_CFLAGS) -O3 -flto
 WASM_LDFLAGS = $(WASM_COMMON_LDFLAGS) -O3 -flto
