@@ -181,8 +181,8 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
 
 typedef struct {
     float score;
-    uint8_t is_certain;
-    uint8_t is_symmetric;
+    int is_certain;
+    int is_symmetric;
 } ScoredMove;
 
 static float expected_score_from_sorted(const ScoredMove sorted[], int n, int liquid_size, int collapsing_size){
@@ -246,8 +246,8 @@ float expectiminimax(Game *g, int depth, int skip, int root_turn, int *nodes){
             unplay_move(g, moves[i], &anchor, pc);
             ScoredMove entry = {
                 .score = score,
-                .is_certain = (uint8_t) certain(&g->hands, moves[i].play.left, moves[i].play.right),
-                .is_symmetric = (uint8_t) symmetric_non_double_move(&g->snake, moves[i]),
+                .is_certain = certain(&g->hands, moves[i].play.left, moves[i].play.right),
+                .is_symmetric = symmetric_non_double_move(&g->snake, moves[i]),
             };
             int j = i;
             while(j > 0 && (maximizing ? (entry.score > sorted[j - 1].score) : (entry.score < sorted[j - 1].score))){
