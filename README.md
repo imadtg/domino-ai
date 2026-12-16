@@ -41,9 +41,9 @@ if (result.status === "success") {
 engine.dispose();
 ```
 
-### Iterative Deepening, Workers & Runtimes
+### Iterative Deepening & Workers
 
-Use `iterativeDeepening(onProgress)` to stream deeper search results progressively. Because the WASM module uses `SharedArrayBuffer`, another thread can interrupt the ongoing search immediately with `Atomics.store(engine.cancelFlag, 0, 1)` (see [tests/cancel-worker.mjs](tests/cancel-worker.mjs) for a Web Worker example and [tests/node-cancel-worker.mjs](tests/node-cancel-worker.mjs) for Node.js `worker_threads`):
+Use `iterativeDeepening(onProgress)` to stream deeper search results progressively. Because the WASM module uses `SharedArrayBuffer`, another thread can interrupt the ongoing search immediately with `Atomics.store(engine.cancelFlag, 0, 1)` (see [tests/cancel-worker.mjs](tests/cancel-worker.mjs) for a full Web Worker example):
 
 ```ts
 await engine.iterativeDeepening((progress) => {
