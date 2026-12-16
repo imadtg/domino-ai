@@ -40,10 +40,10 @@ ENGINE_TARGET = dist/engine.js
 ENGINE_DEV_TARGET = dist/dev/engine.js
 
 NATIVE_CFLAGS = -c -Wall -O3 -flto
-NATIVE_LDFLAGS = -O3 -flto -lm
+NATIVE_LDFLAGS = -O3 -flto
 
 NATIVE_DEBUG_CFLAGS = -c -Wall -O0 -g $(NATIVE_DEBUG_SANITIZERS)
-NATIVE_DEBUG_LDFLAGS = -O0 -g $(NATIVE_DEBUG_SANITIZERS) -lm
+NATIVE_DEBUG_LDFLAGS = -O0 -g $(NATIVE_DEBUG_SANITIZERS)
 
 WASM_EXPORTS = _init_fact,_init_game,_get_playing_moves,_over,_pass,_collapse_piece,_absent_piece,_emit_collapse,_get_fallback_ptr,_get_fallback,_reset_fallback
 WASM_COMMON_CFLAGS = -c -Wall -sSHARED_MEMORY

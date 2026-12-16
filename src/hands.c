@@ -280,16 +280,13 @@ float weight(Hands *hands, int player){
 }
 
 void print_hand(Hands *hands, int player) {
-    int max = 0, min = 0;
     if(player == BONEYARD) printf("Boneyard:");
     else printf("Player %d:", player);
     for(int i = 0; i < PIPS; i++) {
         for(int j = 0; j <= i; j++) {
             if(possible_possession(player, hands, i, j)){
-                max++;
                 printf(" [%d|%d]", i, j);
                 if(certain(hands, i, j)){
-                    min++;
                     printf("*");
                 }
             }

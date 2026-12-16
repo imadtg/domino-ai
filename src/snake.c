@@ -47,6 +47,8 @@ void add_block(Snake* s, Block *block, enum Type type) {
         s->head->right_block = block;
         s->head = block;
         break;
+    default:
+        break;
     }
 }
 
@@ -67,6 +69,8 @@ void remove_block(Snake* s, enum Type type) {
         s->head = s->head->left_block;
         s->head->right_block->left_block = NULL;
         s->head->right_block = NULL;
+        break;
+    default:
         break;
     }
 }
