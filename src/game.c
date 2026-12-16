@@ -230,16 +230,12 @@ void absent(Game *g){ // this makes all playable dominoes not in this hand, used
     int right = g->snake.head->domino.right;
     if(left == right){
         for(int i = 0; i < PIPS; i++){
-            //printf("clearing %d %d\n", i, left);
             absent_piece(g->turn, &g->hands, i, left);
-            //print_hand(&g->hands, g->turn);
         }
     } else {
         for(int i = 0; i < PIPS; i++){
-            //printf("clearing %d %d and %d %d\n", i, left, right, i);
             absent_piece(g->turn, &g->hands, i, left);
             absent_piece(g->turn, &g->hands, i, right);
-            //print_hand(&g->hands, g->turn);
         }
     }
 }
@@ -259,9 +255,7 @@ void unabsent(Game *g){ // this isn't the inverse of the function above, this fu
     for(int i = 0; i < PIPS; i++){
         for(int j = 0; j <= i; j++){
             if(i != left && i != right && j != left && j != right && possible_possession(BONEYARD, &g->hands, i, j)){
-                //printf("setting %d %d\n", i, j);
                 set_possible_owner_pick(g->turn, &g->hands, i, j);
-                //print_hand(&g->hands, g->turn);
             }
         }
     }

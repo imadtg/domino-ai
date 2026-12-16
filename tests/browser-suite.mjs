@@ -1,3 +1,5 @@
+import { runWasmFuzzSuite } from "./fuzz-suite.mjs";
+
 function assert(cond, msg) {
   if (!cond) throw new Error(msg || "Assertion failed");
 }
@@ -20,6 +22,14 @@ function assertMove(actual, expected, label) {
       `${label}: expected ${expected.side} [${expected.piece.left}|${expected.piece.right}], got ${actual.side} [${actual.piece.left}|${actual.piece.right}]`,
     );
   }
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
 }
 
 const SELF_HAND = [
@@ -248,6 +258,178 @@ async function runSuiteForBundle(bundle) {
     assert(outcome.maxOngoingDepth >= 3, `worker depth >= 3 (got ${outcome.maxOngoingDepth})`);
     assertEqual(outcome.recoveredStatus, "success", "post-abort recovery");
     assert(outcome.recoveredNodes > 0, "post-abort nodes > 0");
+  });
+
+  await runCase("reused options object keeps independent engine instances isolated", async () => {
+    const sharedOptions = { print: () => {} };
+    const e1 = await createEngine(sharedOptions);
+    const e2 = await createEngine(sharedOptions);
+    try {
+      assert(
+        e1.cancelFlag.buffer !== e2.cancelFlag.buffer,
+        "engines created with shared options must have distinct SharedArrayBuffers",
+      );
+      e1.initialize({
+        turn: 1,
+        hands: [{ count: 7 }, { count: 7, knownPieces: SELF_HAND }],
+      });
+      e2.initialize({
+        turn: 1,
+        hands: [
+          { count: 1, knownPieces: [{ left: 6, right: 3 }] },
+          { count: 2, knownPieces: [{ left: 3, right: 1 }, { left: 1, right: 0 }] },
+        ],
+        boneyard: { count: 0 },
+      });
+
+      e1.cancelSearch();
+      assertEqual(Atomics.load(e1.cancelFlag, 0), 1, "e1 cancelFlag set");
+      assertEqual(Atomics.load(e2.cancelFlag, 0), 0, "e2 cancelFlag unaffected");
+
+      e1.dispose();
+      const r2 = e2.bestMove(Infinity);
+      assertEqual(r2.status, "success", "e2 unaffected by e1.dispose()");
+      assertMove(r2.bestMove, { piece: { left: 1, right: 0 }, side: "left" }, "e2 exact move");
+    } finally {
+      e1.dispose();
+      e2.dispose();
+    }
+  });
+
+  await runCase("overlapping paused iterativeDeepening + cancel-flag supersession ordering", async () => {
+    const engine = await createEngine();
+    try {
+      const openingSetup = {
+        turn: 1,
+        hands: [{ count: 7 }, { count: 7, knownPieces: SELF_HAND }],
+      };
+
+      // 1. Superseded search A resumes before B after cancelSearch() targets B:
+      //    A must exit via searchVersion WITHOUT consuming B's cancelFlag, so B still interrupts.
+      engine.initialize(openingSetup);
+      const gateA = deferred();
+      const gateB = deferred();
+      const aPaused = deferred();
+      const bPaused = deferred();
+      const eventsA = [];
+      const eventsB = [];
+
+      const searchA = engine.iterativeDeepening(async (info) => {
+        eventsA.push(info.status);
+        if (info.status === "ongoing" && info.depth === 1) {
+          aPaused.resolve();
+          await gateA.promise;
+        }
+      });
+      await aPaused.promise;
+
+      const searchB = engine.iterativeDeepening(async (info) => {
+        eventsB.push(info.status);
+        if (info.status === "ongoing" && info.depth === 1) {
+          bPaused.resolve();
+          await gateB.promise;
+        }
+      });
+      await bPaused.promise;
+
+      engine.cancelSearch();
+      gateA.resolve();
+      await searchA;
+      assertEqual(eventsA.join(","), "ongoing,interrupted", "superseded A interrupts");
+      assertEqual(
+        Atomics.load(engine.cancelFlag, 0),
+        1,
+        "superseded A must NOT consume B's cancelFlag",
+      );
+
+      gateB.resolve();
+      await searchB;
+      assertEqual(eventsB.join(","), "ongoing,interrupted", "active B sees cancelFlag and interrupts");
+      assertEqual(Atomics.load(engine.cancelFlag, 0), 0, "active B clears cancelFlag");
+
+      // 2. Competing bestMove() supersedes a paused iterativeDeepening
+      engine.initialize(openingSetup);
+      const bmGate = deferred();
+      const bmPaused = deferred();
+      const bmEvents = [];
+      const bmSearch = engine.iterativeDeepening(async (info) => {
+        bmEvents.push(info.status);
+        if (info.status === "ongoing" && info.depth === 1) {
+          bmPaused.resolve();
+          await bmGate.promise;
+        }
+      });
+      await bmPaused.promise;
+      const single = engine.bestMove(1);
+      assertEqual(single.status, "success", "competing bestMove succeeds");
+      bmGate.resolve();
+      await bmSearch;
+      assertEqual(bmEvents.join(","), "ongoing,interrupted", "bestMove supersedes paused ID");
+
+      // 3. Each state mutator (pass, perfectPick, imperfectPick, initialize, dispose) interrupts paused ID
+      const mutators = [
+        {
+          name: "initialize",
+          setup: openingSetup,
+          mutate: () => engine.initialize(openingSetup),
+        },
+        {
+          name: "perfectPick",
+          setup: openingSetup,
+          mutate: () => engine.perfectPick({ left: 0, right: 0 }),
+        },
+        {
+          name: "imperfectPick",
+          setup: openingSetup,
+          pre: () => engine.playMove({ piece: { left: 6, right: 6 }, side: "left" }),
+          mutate: () => engine.imperfectPick(1),
+        },
+        {
+          name: "pass",
+          setup: openingSetup,
+          pre: () => engine.playMove({ piece: { left: 6, right: 6 }, side: "left" }),
+          mutate: () => engine.pass(),
+        },
+      ];
+
+      for (const m of mutators) {
+        engine.initialize(m.setup);
+        if (m.pre) m.pre();
+        const statuses = [];
+        await engine.iterativeDeepening(async (info) => {
+          statuses.push(info.status);
+          if (info.status === "ongoing" && info.depth === 1) {
+            m.mutate();
+          }
+        });
+        assertEqual(
+          statuses.join(","),
+          "ongoing,interrupted",
+          `stateVersion interrupts paused ID on ${m.name}`,
+        );
+      }
+
+      // 4. dispose() during paused onProgress must interrupt cleanly without touching freed gamePtr
+      engine.initialize(openingSetup);
+      const disposeStatuses = [];
+      await engine.iterativeDeepening(async (info) => {
+        disposeStatuses.push(info.status);
+        if (info.status === "ongoing" && info.depth === 1) {
+          engine.dispose();
+        }
+      });
+      assertEqual(
+        disposeStatuses.join(","),
+        "ongoing,interrupted",
+        "stateVersion interrupts paused ID on dispose()",
+      );
+    } finally {
+      engine.dispose();
+    }
+  });
+
+  await runCase("seeded property-based WASM self-play & mid-search fuzz suite (25 games)", async () => {
+    await runWasmFuzzSuite({ createEngine, seed: 0xd0b1405e, games: 25 });
   });
 
   return results;

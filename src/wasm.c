@@ -1,7 +1,6 @@
 // this is a file only used to expose some utility functions to be able to use with wasm output of emcc
 // this file should only appear if compiled with emcc
 #ifdef __EMSCRIPTEN__
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <float.h>
