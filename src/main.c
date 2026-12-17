@@ -110,14 +110,14 @@ void start(){
             printf("give depth of search (0 is iterative deepening (windows only), negative is infinite): ");
             scanf("%d", &depth);
             #ifdef _WIN32
-            if(depth != 0) move = best_move(g, moves, NULL, n, depth, PROB_EPS, NULL, NULL);
+            if(depth != 0) move = best_move(g, moves, NULL, n, depth, 1, NULL, NULL, NULL);
             else move = iterative_deepening(g, moves, n);
             #else
             if(depth == 0){
                 printf("iterative deepening is only available in windows\n");
                 break;
             }
-            move = best_move(g, moves, NULL, n, depth, PROB_EPS, NULL, NULL);
+            move = best_move(g, moves, NULL, n, depth, 1, NULL, NULL, NULL);
             #endif
 
             printf("play the move?: ");
