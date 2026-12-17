@@ -1,6 +1,7 @@
 #include "minimax.h"
 #include <stdatomic.h>
 #include <stdint.h>
+#include <string.h>
 
 volatile _Atomic int32_t FALLBACK = 0;
 
@@ -106,6 +107,95 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
 
 // Below this root-score probability, rare pick branches are estimated with pick_loss_evaluation instead of expanded.
 #define PROB_EPS 0.03f
+
+// Direct-mapped transposition table. Only exact game-theoretic solves and clean
+// horizon results (no pruned/aborted leaves) are cached; pruned values depend on
+// the path probability and pruning threshold and are never stored.
+#define TT_BITS 17
+#define TT_SIZE (1u << TT_BITS)
+#define TT_MASK (TT_SIZE - 1u)
+#define TT_MIN_D 2
+
+#define TT_FLAG_EXACT (1u << 0)   // fully solved to game end, independent of depth
+#define TT_FLAG_HORIZON (1u << 1) // clean depth-limited result
+
+typedef struct {
+    uint64_t key;
+    float score;
+    int8_t depth;
+    uint8_t flags; // 0 = empty, otherwise TT_FLAG_*
+    uint8_t gen;
+    uint8_t pp; // upper path_prob bucket for clean entries
+} TTEntry;
+_Static_assert(sizeof(TTEntry) == 16, "TTEntry must be 16 bytes");
+
+static TTEntry g_tt[TT_SIZE];
+static uint8_t g_gen = 1;
+
+static void tt_next_search(void){
+    g_gen++;
+    if(g_gen == 0){
+        memset(g_tt, 0, sizeof(g_tt));
+        g_gen = 1;
+    }
+}
+
+static inline uint64_t tt_state_hash(const Game *g, int root_turn){
+    typedef uint64_t __attribute__((may_alias)) u64a;
+    const u64a *p = (const u64a *)(const void *)g->hands.ownership;
+    uint64_t a = 0x243f6a8885a308d3ULL;
+    uint64_t b = 0x13198a2e03707344ULL;
+    uint64_t c = 0xa4093822299f31d0ULL;
+    for(int i = 0; i < 8; i++){
+        a = (a ^ p[i]) * 0x9e3779b97f4a7c15ULL;
+        b = (b ^ p[i + 8]) * 0xbf58476d1ce4e5b9ULL;
+        c = (c ^ p[i + 16]) * 0x94d049bb133111ebULL;
+    }
+    // p[0..23] covers 48 of the 49 ownership entries; hash the last one explicitly.
+    a = (a ^ (uint64_t)(uint32_t)g->hands.ownership[6][6]) * 0x9e3779b97f4a7c15ULL;
+    int empty = (g->snake.head == NULL);
+    int l = empty ? 0 : g->snake.tail->domino.left;
+    int r = empty ? 0 : g->snake.head->domino.right;
+    if(!empty && l > r){ int t = l; l = r; r = t; }
+    uint64_t meta = (uint64_t)(g->hands.hand_sizes[0] & 31)
+        | ((uint64_t)(g->hands.hand_sizes[1] & 31) << 5)
+        | ((uint64_t)(g->hands.hand_sizes[2] & 31) << 10)
+        | ((uint64_t)(l & 7) << 15)
+        | ((uint64_t)(r & 7) << 18)
+        | ((uint64_t)(empty & 1) << 21)
+        | ((uint64_t)(g->turn & 1) << 22)
+        | ((uint64_t)(g->pass_counter & 3) << 23)
+        | ((uint64_t)(root_turn & 1) << 25);
+    uint64_t h = a ^ (b >> 17) ^ (c << 23);
+    h ^= meta * 0xbf58476d1ce4e5b9ULL;
+    h ^= h >> 30;
+    h *= 0xbf58476d1ce4e5b9ULL;
+    h ^= h >> 27;
+    h *= 0x94d049bb133111ebULL;
+    return h ^ (h >> 31);
+}
+
+static inline uint8_t tt_path_prob_bucket(float path_prob){
+    uint32_t bits;
+    memcpy(&bits, &path_prob, sizeof(bits));
+    return (uint8_t)(bits >> 22);
+}
+
+static inline void tt_store(TTEntry *e, uint64_t key, int depth, int search_flags, float score, uint8_t pp){
+    if(!e || (search_flags & (SEARCH_FLAG_PRUNED | SEARCH_FLAG_ABORTED)))
+        return;
+    uint8_t tf = (search_flags == 0) ? TT_FLAG_EXACT : TT_FLAG_HORIZON;
+    if((e->flags & TT_FLAG_EXACT) && !(tf & TT_FLAG_EXACT))
+        return; // never replace an exact solve with a depth-limited one
+    if((tf & TT_FLAG_EXACT) || !e->flags || e->gen != g_gen || e->depth <= depth){
+        e->key = key;
+        e->score = score;
+        e->depth = (int8_t)depth;
+        e->flags = tf;
+        e->gen = g_gen;
+        e->pp = pp;
+    }
+}
 
 void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int root_turn, float path_prob, float eps, int *nodes, int *flags){
     *prob = pass_probability_from_num_moves(g, n);
@@ -245,6 +335,26 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         *out_flags = SEARCH_FLAG_HIT_HORIZON;
         return heuristic_evaluation(g);
     }
+    uint64_t tt_key = 0;
+    TTEntry *tt_e = NULL;
+    uint8_t tt_pp = 0;
+    if(depth >= TT_MIN_D){
+        tt_key = tt_state_hash(g, root_turn);
+        tt_e = &g_tt[(uint32_t)tt_key & TT_MASK];
+        tt_pp = tt_path_prob_bucket(path_prob);
+        if(tt_e->flags && tt_e->key == tt_key){
+            if(tt_e->flags & TT_FLAG_EXACT){
+                // A full solve reaches game end with no pruned or horizon leaves, so its value does not depend on depth or path_prob.
+                *out_flags = 0;
+                return tt_e->score;
+            }
+            if((tt_e->flags & TT_FLAG_HORIZON) && tt_e->gen == g_gen && tt_e->depth == depth && tt_pp > tt_e->pp){
+                // Reuse a clean depth-limited result only when the larger path probability cannot create a new prune.
+                *out_flags = SEARCH_FLAG_HIT_HORIZON;
+                return tt_e->score;
+            }
+        }
+    }
     int n, cant_pass, pc = g->pass_counter;
     Move moves[MAX_NUM_PLY_MOVE];
     Hands anchor = g->hands;
@@ -260,6 +370,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     }
     if(n == 0){
         *out_flags = flags;
+        tt_store(tt_e, tt_key, depth, flags, pass_score, tt_pp);
         return pass_score;
     }
     int maximizing = g->turn != 0;
@@ -307,8 +418,10 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         }
         best_score = expected_score_from_sorted(sorted, n, liq, col);
     }
+    float res = prob * pass_score + (1.0f - prob) * best_score;
     *out_flags = flags;
-    return prob * pass_score + (1.0f - prob) * best_score;
+    tt_store(tt_e, tt_key, depth, flags, res, tt_pp);
+    return res;
 }
 
 int g_last_search_exact = 0;
@@ -322,6 +435,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int *nod
         scores = dummy_scores;
     if(nodes == NULL)
         nodes = &dummy_nodes;
+    tt_next_search();
     if(depth == 1 || depth != g_last_depth + 1)
         g_refine_eps = 0;
     g_last_depth = depth;
