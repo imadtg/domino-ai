@@ -136,7 +136,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         undo_perfect_pick(g, anchor);
                     } else {
                         *pass_score = pick_loss_evaluation(g);
-                        *flags |= 2; // pruned
+                        *flags |= SEARCH_FLAG_PRUNED;
                     }
                 } else {
                     Hands post_absence = g->hands;
@@ -231,10 +231,9 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
     return acc;
 }
 
-// out_flags: bit 0 = hit_horizon (depth == 0 reached), bit 1 = pruned (pick_loss_evaluation used)
 float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags){
     if(get_fallback()){
-        *out_flags = 3;
+        *out_flags = SEARCH_FLAG_ABORTED;
         return 0;
     }
     (*nodes)++;
@@ -243,7 +242,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         return endgame_evaluation(g);
     }
     if(depth == 0){
-        *out_flags = 1;
+        *out_flags = SEARCH_FLAG_HIT_HORIZON;
         return heuristic_evaluation(g);
     }
     int n, cant_pass, pc = g->pass_counter;
@@ -256,7 +255,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         process_absence(g, &anchor, &pass_score, &prob, n, depth, root_turn, path_prob, eps, nodes, &flags);
     }
     if(get_fallback()){
-        *out_flags = 3;
+        *out_flags = SEARCH_FLAG_ABORTED;
         return 0;
     }
     if(n == 0){
@@ -274,7 +273,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
             flags |= sf;
             unplay_move(g, moves[i], &anchor, pc);
             if(get_fallback()){
-                *out_flags = 3;
+                *out_flags = SEARCH_FLAG_ABORTED;
                 return 0;
             }
             best_score = maximizing ? max(best_score, score) : min(best_score, score);
@@ -291,7 +290,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
             flags |= sf;
             unplay_move(g, moves[i], &anchor, pc);
             if(get_fallback()){
-                *out_flags = 3;
+                *out_flags = SEARCH_FLAG_ABORTED;
                 return 0;
             }
             ScoredMove entry = {
@@ -363,7 +362,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int *nod
             }
         }
     }
-    if(!get_fallback() && !(all_flags & 1) && (all_flags & 2)){
+    if(!get_fallback() && !(all_flags & SEARCH_FLAG_HIT_HORIZON) && (all_flags & SEARCH_FLAG_PRUNED)){
         g_refine_eps = 1;
     }
     g_last_search_exact = (!get_fallback() && all_flags == 0);
