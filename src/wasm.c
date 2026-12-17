@@ -123,16 +123,17 @@ void populate_imperfect_picking_move(Move *move, int amount){
 }
 
 KEEPALIVE
-void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth, float *score, int *nodes){
+void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth, float eps, float *score, int *nodes, int *flags){
     if(n <= 0){
         *nodes = 0;
         *score = 0.0f;
+        *flags = 0;
         return;
     }
     float scores[n];
     *nodes = 0;
     *score = 0.0f;
-    Move best = best_move(game, moves, scores, n, depth, nodes);
+    Move best = best_move(game, moves, scores, n, depth, eps, nodes, flags);
     for(int i = 0; i < n; i++){
         if(best.play.left == moves[i].play.left && best.play.right == moves[i].play.right && best.type == moves[i].type){
             *score = scores[i];
@@ -173,8 +174,8 @@ enum Type get_PERFECT_PICK(){
 }
 
 KEEPALIVE
-int get_last_search_exact(){
-    return g_last_search_exact;
+float get_prob_eps(){
+    return PROB_EPS;
 }
 
 KEEPALIVE

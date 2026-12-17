@@ -1,5 +1,13 @@
 import createModule from "./index.mjs";
 
+const SEARCH_FLAG_HIT_HORIZON = 1 << 0;
+const SEARCH_FLAG_PRUNED = 1 << 1;
+
+interface SearchDepthOutcome {
+  result: AiSearchResult;
+  flags: number;
+}
+
 export interface Piece {
   left: number;
   right: number;
@@ -116,11 +124,13 @@ export async function createEngine(
     return new Int32Array(buffer, fallbackAddr, 1);
   }
 
-  function searchDepth(depth: number): AiSearchResult {
+  const PROB_EPS = m._get_prob_eps();
+
+  function searchDepth(depth: number, eps: number): SearchDepthOutcome {
     const cDepth = depth === Number.POSITIVE_INFINITY ? -1 : depth;
     if (m._get_fallback()) {
       m._reset_fallback();
-      return { status: "aborted" };
+      return { result: { status: "aborted" }, flags: 0 };
     }
     const cantPassPtr = m._alloc_int();
     const numberOfPlayingMovesPtr = m._alloc_int();
@@ -128,6 +138,7 @@ export async function createEngine(
     const movePtr = m._alloc_move();
     const scorePtr = m._alloc_float();
     const numberOfExploredNodesPtr = m._alloc_int();
+    const flagsPtr = m._alloc_int();
     try {
       m._get_playing_moves(
         gamePtr,
@@ -145,28 +156,33 @@ export async function createEngine(
         playingMovesArrPtr,
         numberOfPlayingMoves,
         cDepth,
+        eps,
         scorePtr,
         numberOfExploredNodesPtr,
+        flagsPtr,
       );
       if (m._get_fallback()) {
         m._reset_fallback();
-        return { status: "aborted" };
+        return { result: { status: "aborted" }, flags: 0 };
       }
       const RIGHT = m._get_RIGHT();
       const rawScore = m._deref_float(scorePtr);
       const score =
         rawScore === 0 ? 0 : m._get_turn(gamePtr) === 0 ? -rawScore : rawScore;
       return {
-        status: "success",
-        bestMove: {
-          piece: {
-            left: m._get_left_of_move(movePtr),
-            right: m._get_right_of_move(movePtr),
+        result: {
+          status: "success",
+          bestMove: {
+            piece: {
+              left: m._get_left_of_move(movePtr),
+              right: m._get_right_of_move(movePtr),
+            },
+            side: m._get_type_of_move(movePtr) === RIGHT ? "right" : "left",
           },
-          side: m._get_type_of_move(movePtr) === RIGHT ? "right" : "left",
+          score,
+          numberOfExploredNodes: m._deref_int(numberOfExploredNodesPtr),
         },
-        score,
-        numberOfExploredNodes: m._deref_int(numberOfExploredNodesPtr),
+        flags: m._deref_int(flagsPtr),
       };
     } finally {
       freeAll(
@@ -176,6 +192,7 @@ export async function createEngine(
         movePtr,
         scorePtr,
         numberOfExploredNodesPtr,
+        flagsPtr,
       );
     }
   }
@@ -289,7 +306,7 @@ export async function createEngine(
     bestMove(depth: number): AiSearchResult {
       searchEpoch++;
       m._reset_fallback();
-      return searchDepth(depth);
+      return searchDepth(depth, PROB_EPS).result;
     },
 
     // clears any prior cancellation flag at start; throws if no legal playing moves exist
@@ -304,8 +321,13 @@ export async function createEngine(
       let currentDepth = 1;
       let lastNumberOfExploredNodes = 0;
       let currentNumberOfExploredNodes = 0;
+      let refine = false;
+      let lastFlags = 0;
       do {
-        const searchResult = searchDepth(currentDepth);
+        const { result: searchResult, flags } = searchDepth(
+          currentDepth,
+          refine ? 0 : PROB_EPS,
+        );
         if (searchResult.status === "aborted") {
           await onProgress({ status: "interrupted" });
           return;
@@ -327,12 +349,19 @@ export async function createEngine(
           await onProgress({ status: "interrupted" });
           return;
         }
+        if (
+          !(flags & SEARCH_FLAG_HIT_HORIZON) &&
+          (flags & SEARCH_FLAG_PRUNED)
+        ) {
+          refine = true;
+        }
+        lastFlags = flags;
         currentDepth++;
         lastNumberOfExploredNodes = currentNumberOfExploredNodes;
         currentNumberOfExploredNodes = searchResult.numberOfExploredNodes;
       } while (
         currentNumberOfExploredNodes > lastNumberOfExploredNodes &&
-        !m._get_last_search_exact()
+        lastFlags !== 0
       );
       await onProgress({ status: "finished" });
     },

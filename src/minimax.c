@@ -104,9 +104,6 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
     return heuristic_evaluation(g) + sign * pick_loss;
 }
 
-// Below this root-score probability, rare pick branches are estimated with pick_loss_evaluation instead of expanded.
-#define PROB_EPS 0.03f
-
 void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int root_turn, float path_prob, float eps, int *nodes, int *flags){
     *prob = pass_probability_from_num_moves(g, n);
     if(*prob != 0){
@@ -311,34 +308,28 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     return prob * pass_score + (1.0f - prob) * best_score;
 }
 
-int g_last_search_exact = 0;
-static int g_refine_eps = 0;
-static int g_last_depth = 0;
-
-Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int *nodes){
+Move best_move(Game *g, Move moves[], float scores[], int n, int depth, float eps, int *nodes, int *out_flags){
     float dummy_scores[n];
-    int dummy_nodes;
+    int dummy_nodes, dummy_flags;
     if(scores == NULL)
         scores = dummy_scores;
     if(nodes == NULL)
         nodes = &dummy_nodes;
-    if(depth == 1 || depth != g_last_depth + 1)
-        g_refine_eps = 0;
-    g_last_depth = depth;
+    if(out_flags == NULL)
+        out_flags = &dummy_flags;
     Move best_move;
     int pc = g->pass_counter;
     int root_turn = g->turn;
     Hands anchor = g->hands;
     float best_score, score;
     int all_flags = 0;
-    // Refine pruned picks into an exact skip=0 solve once the tree bottoms out without hitting the horizon.
-    float eps = (depth < 0 || g_refine_eps) ? 0.0f : PROB_EPS;
+    float search_eps = (depth < 0) ? 0.0f : eps;
     if(root_turn){
         best_score = -FLT_MAX;
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
             int sf = 0;
-            score = expectiminimax(g, depth - 1, root_turn, 1.0f, eps, nodes, &sf);
+            score = expectiminimax(g, depth - 1, root_turn, 1.0f, search_eps, nodes, &sf);
             all_flags |= sf;
             scores[i] = score;
             unplay_move(g, moves[i], &anchor, pc);
@@ -352,7 +343,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int *nod
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
             int sf = 0;
-            score = expectiminimax(g, depth - 1, root_turn, 1.0f, eps, nodes, &sf);
+            score = expectiminimax(g, depth - 1, root_turn, 1.0f, search_eps, nodes, &sf);
             all_flags |= sf;
             scores[i] = score;
             unplay_move(g, moves[i], &anchor, pc);
@@ -362,20 +353,19 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int *nod
             }
         }
     }
-    if(!get_fallback() && !(all_flags & SEARCH_FLAG_HIT_HORIZON) && (all_flags & SEARCH_FLAG_PRUNED)){
-        g_refine_eps = 1;
-    }
-    g_last_search_exact = (!get_fallback() && all_flags == 0);
+    if(get_fallback())
+        all_flags |= SEARCH_FLAG_ABORTED;
+    *out_flags = all_flags;
     return best_move;
 }
 
 #ifdef _WIN32
 Move iterative_deepening(Game *g, Move moves[], int n){
     SetConsoleCtrlHandler((PHANDLER_ROUTINE)interrupt_search, TRUE);
-    int depth = 1, nodes = 0, prev_nodes = 0;
+    int depth = 1, nodes = 0, prev_nodes = 0, refine = 0, flags = 0;
     float scores[n], last_scores[n];
-    Move best = best_move(g, moves, scores, n, depth, &nodes), last_best;
-    while(!get_fallback() && prev_nodes < nodes && !g_last_search_exact){
+    Move best = best_move(g, moves, scores, n, depth, PROB_EPS, &nodes, &flags), last_best;
+    while(!get_fallback() && prev_nodes < nodes && flags != 0){
         last_best = best;
         prev_nodes = nodes;
         for(int i = 0; i < n; i++)
@@ -383,9 +373,11 @@ Move iterative_deepening(Game *g, Move moves[], int n){
         for(int i = 0; i < n; i++)
             printf("score of move [%d|%d] %d: %f\n", moves[i].play.left, moves[i].play.right, moves[i].type, last_scores[i]);
         printf("depth: %d, best move = [%d|%d] %d, nodes: %d\n", depth, last_best.play.left, last_best.play.right, last_best.type, prev_nodes);
+        if(!(flags & SEARCH_FLAG_HIT_HORIZON) && (flags & SEARCH_FLAG_PRUNED))
+            refine = 1;
         depth++;
         nodes = 0;
-        best = best_move(g, moves, scores, n, depth, &nodes);
+        best = best_move(g, moves, scores, n, depth, refine ? 0.0f : PROB_EPS, &nodes, &flags);
     }
     reset_fallback();
     for(int i = 0; i < n; i++)
