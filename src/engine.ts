@@ -330,7 +330,10 @@ export async function createEngine(
         currentDepth++;
         lastNumberOfExploredNodes = currentNumberOfExploredNodes;
         currentNumberOfExploredNodes = searchResult.numberOfExploredNodes;
-      } while (currentNumberOfExploredNodes > lastNumberOfExploredNodes);
+      } while (
+        currentNumberOfExploredNodes > lastNumberOfExploredNodes &&
+        !m._get_last_search_exact()
+      );
       await onProgress({ status: "finished" });
     },
 

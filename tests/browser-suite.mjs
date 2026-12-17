@@ -127,8 +127,8 @@ async function runSuiteForBundle(bundle) {
       const opening = engine.bestMove(3);
       assertEqual(opening.status, "success", "opening status");
       assertMove(opening.bestMove, { piece: { left: 6, right: 6 }, side: "left" }, "opening move");
-      assert(Math.abs(opening.score - 8.269225) < 1e-4, `opening score: ${opening.score}`);
-      assertEqual(opening.numberOfExploredNodes, 244, "opening nodes");
+      assert(Math.abs(opening.score - 8.236791) < 1e-4, `opening score: ${opening.score}`);
+      assertEqual(opening.numberOfExploredNodes, 261, "opening nodes");
 
       engine.initialize({
         turn: 0,
@@ -163,7 +163,7 @@ async function runSuiteForBundle(bundle) {
       assertEqual(midgame.status, "success", "midgame status");
       assertMove(midgame.bestMove, { piece: { left: 5, right: 5 }, side: "right" }, "midgame move");
       assert(Math.abs(midgame.score - 10.944615) < 1e-4, `midgame score: ${midgame.score}`);
-      assertEqual(midgame.numberOfExploredNodes, 56, "midgame nodes");
+      assertEqual(midgame.numberOfExploredNodes, 120, "midgame nodes");
 
       // 3. Exact full-tree domino-out endgame via bestMove(Infinity)
       engine.initialize({
