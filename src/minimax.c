@@ -9,7 +9,7 @@
 // Below this root-score probability, rare pick branches are estimated with pick_loss_evaluation instead of expanded.
 #define PROB_EPS 0.03f
 
-static float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags);
+float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags);
 
 volatile _Atomic int32_t FALLBACK = 0;
 
@@ -113,7 +113,7 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
     return heuristic_evaluation(g) + sign * pick_loss;
 }
 
-static void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int root_turn, float path_prob, float eps, int *nodes, int *flags){
+void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int root_turn, float path_prob, float eps, int *nodes, int *flags){
     *prob = pass_probability_from_num_moves(g, n);
     if(*prob != 0){
         float branch_prob = path_prob * (*prob);
@@ -237,7 +237,7 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
     return acc;
 }
 
-static float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags){
+float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags){
     if(get_fallback()){
         *out_flags = 0;
         return 0;
