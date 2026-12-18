@@ -210,8 +210,6 @@ typedef struct {
     int is_symmetric;
 } ScoredMove;
 
-// Expected score of the best available move when collapsing_size of the liquid_size
-// liquid candidates are actually in hand, given scores sorted best-first.
 static float expected_score_from_sorted(const ScoredMove sorted[], int n, int liquid_size, int collapsing_size){
     float scores[MAX_NUM_PLY_MOVE];
     int seen_symmetric = 0;
@@ -239,7 +237,6 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
     return acc;
 }
 
-// path_prob: cumulative probability of reaching this branch from the root.
 float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags){
     if(get_fallback()){
         *out_flags = 0;
