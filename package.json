@@ -1,6 +1,6 @@
 {
   "name": "domino-ai",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "A WebAssembly build of the Domino AI engine",
   "license": "MIT",
   "type": "module",
