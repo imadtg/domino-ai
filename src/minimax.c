@@ -210,6 +210,8 @@ typedef struct {
     int is_symmetric;
 } ScoredMove;
 
+// Expected score of the best available move when collapsing_size of the liquid_size
+// liquid candidates are actually in hand, given scores sorted best-first.
 static float expected_score_from_sorted(const ScoredMove sorted[], int n, int liquid_size, int collapsing_size){
     float scores[MAX_NUM_PLY_MOVE];
     int seen_symmetric = 0;
@@ -237,6 +239,7 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
     return acc;
 }
 
+// path_prob: cumulative probability of reaching this branch from the root.
 float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags){
     if(get_fallback()){
         *out_flags = 0;
@@ -285,9 +288,9 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
             best_score = maximizing ? max(best_score, score) : min(best_score, score);
         }
     } else {
-        int liq = g->hands.liquid_groups[g->turn].size;
-        int col = g->hands.hand_sizes[g->turn] - g->hands.solid_groups[g->turn].size;
-        float move_prob = (liq > 0) ? (play_prob * ((float)col / liq)) : play_prob;
+        int liquid_size = g->hands.liquid_groups[g->turn].size;
+        int collapsing_size = g->hands.hand_sizes[g->turn] - g->hands.solid_groups[g->turn].size;
+        float move_prob = play_prob * (float)collapsing_size / liquid_size;
         ScoredMove sorted[MAX_NUM_PLY_MOVE];
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
@@ -311,7 +314,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
             }
             sorted[j] = entry;
         }
-        best_score = expected_score_from_sorted(sorted, n, liq, col);
+        best_score = expected_score_from_sorted(sorted, n, liquid_size, collapsing_size);
     }
     *out_flags = flags;
     return prob * pass_score + (1.0f - prob) * best_score;
@@ -328,7 +331,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
         pruned = &dummy_pruned;
     if(hit_horizon == NULL)
         hit_horizon = &dummy_hit_horizon;
-    Move best;
+    Move best_move;
     int pc = g->pass_counter;
     int root_turn = g->turn;
     Hands anchor = g->hands;
@@ -346,7 +349,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
             unplay_move(g, moves[i], &anchor, pc);
             if(score > best_score){
                 best_score = score;
-                best = moves[i];
+                best_move = moves[i];
             }
         }
     } else {
@@ -360,13 +363,13 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
             unplay_move(g, moves[i], &anchor, pc);
             if(score < best_score){
                 best_score = score;
-                best = moves[i];
+                best_move = moves[i];
             }
         }
     }
     *pruned = (all_flags & SEARCH_FLAG_PRUNED) != 0;
     *hit_horizon = (all_flags & SEARCH_FLAG_HIT_HORIZON) != 0;
-    return best;
+    return best_move;
 }
 
 #ifdef _WIN32
