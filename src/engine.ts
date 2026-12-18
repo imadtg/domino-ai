@@ -29,6 +29,8 @@ export interface SuccessfulAiSearchResult {
   bestMove: Move;
   score: number;
   numberOfExploredNodes: number;
+  pruned: boolean;
+  hitHorizon: boolean;
 }
 
 export interface AbortedAiSearchResult {
@@ -116,7 +118,7 @@ export async function createEngine(
     return new Int32Array(buffer, fallbackAddr, 1);
   }
 
-  function searchDepth(depth: number): AiSearchResult {
+  function searchDepth(depth: number, prune: boolean): AiSearchResult {
     const cDepth = depth === Number.POSITIVE_INFINITY ? -1 : depth;
     if (m._get_fallback()) {
       m._reset_fallback();
@@ -128,6 +130,8 @@ export async function createEngine(
     const movePtr = m._alloc_move();
     const scorePtr = m._alloc_float();
     const numberOfExploredNodesPtr = m._alloc_int();
+    const prunedPtr = m._alloc_int();
+    const hitHorizonPtr = m._alloc_int();
     try {
       m._get_playing_moves(
         gamePtr,
@@ -145,8 +149,11 @@ export async function createEngine(
         playingMovesArrPtr,
         numberOfPlayingMoves,
         cDepth,
+        prune ? 1 : 0,
         scorePtr,
         numberOfExploredNodesPtr,
+        prunedPtr,
+        hitHorizonPtr,
       );
       if (m._get_fallback()) {
         m._reset_fallback();
@@ -167,6 +174,8 @@ export async function createEngine(
         },
         score,
         numberOfExploredNodes: m._deref_int(numberOfExploredNodesPtr),
+        pruned: m._deref_int(prunedPtr) !== 0,
+        hitHorizon: m._deref_int(hitHorizonPtr) !== 0,
       };
     } finally {
       freeAll(
@@ -176,6 +185,8 @@ export async function createEngine(
         movePtr,
         scorePtr,
         numberOfExploredNodesPtr,
+        prunedPtr,
+        hitHorizonPtr,
       );
     }
   }
@@ -289,7 +300,7 @@ export async function createEngine(
     bestMove(depth: number): AiSearchResult {
       searchEpoch++;
       m._reset_fallback();
-      return searchDepth(depth);
+      return searchDepth(depth, true);
     },
 
     // clears any prior cancellation flag at start; throws if no legal playing moves exist
@@ -302,14 +313,17 @@ export async function createEngine(
       const startSearchEpoch = ++searchEpoch;
       m._reset_fallback();
       let currentDepth = 1;
-      let lastNumberOfExploredNodes = 0;
-      let currentNumberOfExploredNodes = 0;
+      let prune = true;
+      let pruned = false;
+      let hitHorizon = false;
       do {
-        const searchResult = searchDepth(currentDepth);
+        const searchResult = searchDepth(currentDepth, prune);
         if (searchResult.status === "aborted") {
           await onProgress({ status: "interrupted" });
           return;
         }
+        pruned = searchResult.pruned;
+        hitHorizon = searchResult.hitHorizon;
         await onProgress({
           status: "ongoing",
           searchResult,
@@ -327,10 +341,11 @@ export async function createEngine(
           await onProgress({ status: "interrupted" });
           return;
         }
+        if (pruned && !hitHorizon) {
+          prune = false;
+        }
         currentDepth++;
-        lastNumberOfExploredNodes = currentNumberOfExploredNodes;
-        currentNumberOfExploredNodes = searchResult.numberOfExploredNodes;
-      } while (currentNumberOfExploredNodes > lastNumberOfExploredNodes);
+      } while (pruned || hitHorizon);
       await onProgress({ status: "finished" });
     },
 
