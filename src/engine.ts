@@ -1,11 +1,5 @@
 import createModule from "./index.mjs";
 
-interface SearchDepthOutcome {
-  result: AiSearchResult;
-  pruned: boolean;
-  hitHorizon: boolean;
-}
-
 export interface Piece {
   left: number;
   right: number;
@@ -35,6 +29,8 @@ export interface SuccessfulAiSearchResult {
   bestMove: Move;
   score: number;
   numberOfExploredNodes: number;
+  pruned: boolean;
+  hitHorizon: boolean;
 }
 
 export interface AbortedAiSearchResult {
@@ -122,11 +118,11 @@ export async function createEngine(
     return new Int32Array(buffer, fallbackAddr, 1);
   }
 
-  function searchDepth(depth: number, prune: boolean): SearchDepthOutcome {
+  function searchDepth(depth: number, prune: boolean): AiSearchResult {
     const cDepth = depth === Number.POSITIVE_INFINITY ? -1 : depth;
     if (m._get_fallback()) {
       m._reset_fallback();
-      return { result: { status: "aborted" }, pruned: false, hitHorizon: false };
+      return { status: "aborted" };
     }
     const cantPassPtr = m._alloc_int();
     const numberOfPlayingMovesPtr = m._alloc_int();
@@ -161,25 +157,23 @@ export async function createEngine(
       );
       if (m._get_fallback()) {
         m._reset_fallback();
-        return { result: { status: "aborted" }, pruned: false, hitHorizon: false };
+        return { status: "aborted" };
       }
       const RIGHT = m._get_RIGHT();
       const rawScore = m._deref_float(scorePtr);
       const score =
         rawScore === 0 ? 0 : m._get_turn(gamePtr) === 0 ? -rawScore : rawScore;
       return {
-        result: {
-          status: "success",
-          bestMove: {
-            piece: {
-              left: m._get_left_of_move(movePtr),
-              right: m._get_right_of_move(movePtr),
-            },
-            side: m._get_type_of_move(movePtr) === RIGHT ? "right" : "left",
+        status: "success",
+        bestMove: {
+          piece: {
+            left: m._get_left_of_move(movePtr),
+            right: m._get_right_of_move(movePtr),
           },
-          score,
-          numberOfExploredNodes: m._deref_int(numberOfExploredNodesPtr),
+          side: m._get_type_of_move(movePtr) === RIGHT ? "right" : "left",
         },
+        score,
+        numberOfExploredNodes: m._deref_int(numberOfExploredNodesPtr),
         pruned: m._deref_int(prunedPtr) !== 0,
         hitHorizon: m._deref_int(hitHorizonPtr) !== 0,
       };
@@ -306,7 +300,7 @@ export async function createEngine(
     bestMove(depth: number): AiSearchResult {
       searchEpoch++;
       m._reset_fallback();
-      return searchDepth(depth, true).result;
+      return searchDepth(depth, true);
     },
 
     // clears any prior cancellation flag at start; throws if no legal playing moves exist
@@ -325,17 +319,13 @@ export async function createEngine(
       let pruned = false;
       let hitHorizon = false;
       do {
-        const {
-          result: searchResult,
-          pruned: searchPruned,
-          hitHorizon: searchHitHorizon,
-        } = searchDepth(currentDepth, prune);
-        pruned = searchPruned;
-        hitHorizon = searchHitHorizon;
+        const searchResult = searchDepth(currentDepth, prune);
         if (searchResult.status === "aborted") {
           await onProgress({ status: "interrupted" });
           return;
         }
+        pruned = searchResult.pruned;
+        hitHorizon = searchResult.hitHorizon;
         await onProgress({
           status: "ongoing",
           searchResult,
