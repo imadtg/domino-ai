@@ -123,18 +123,18 @@ void populate_imperfect_picking_move(Move *move, int amount){
 }
 
 KEEPALIVE
-void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth, int prune, float *score, int *nodes, int *refine, int *exact){
+void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth, int prune, float *score, int *nodes, int *needs_exact, int *complete){
     if(n <= 0){
         *nodes = 0;
         *score = 0.0f;
-        *refine = 0;
-        *exact = 0;
+        *needs_exact = 0;
+        *complete = 0;
         return;
     }
     float scores[n];
     *nodes = 0;
     *score = 0.0f;
-    Move best = best_move(game, moves, scores, n, depth, prune, nodes, refine, exact);
+    Move best = best_move(game, moves, scores, n, depth, prune, nodes, needs_exact, complete);
     for(int i = 0; i < n; i++){
         if(best.play.left == moves[i].play.left && best.play.right == moves[i].play.right && best.type == moves[i].type){
             *score = scores[i];
