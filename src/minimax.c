@@ -372,27 +372,29 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
 #ifdef _WIN32
 Move iterative_deepening(Game *g, Move moves[], int n){
     SetConsoleCtrlHandler((PHANDLER_ROUTINE)interrupt_search, TRUE);
-    int depth = 1, nodes = 0, prev_nodes = 0, prune = 1, pruned = 0, hit_horizon = 0;
-    float scores[n], last_scores[n];
-    Move best = best_move(g, moves, scores, n, depth, prune, &nodes, &pruned, &hit_horizon), last_best;
-    while(!get_fallback() && prev_nodes < nodes && (pruned || hit_horizon)){
+    int depth = 1, nodes = 0, prune = 1, pruned = 0, hit_horizon = 0;
+    float scores[n];
+    Move last_best = moves[0];
+    int have_last_best = 0;
+    for(;;){
+        nodes = 0;
+        Move best = best_move(g, moves, scores, n, depth, prune, &nodes, &pruned, &hit_horizon);
+        if(get_fallback())
+            break;
         last_best = best;
-        prev_nodes = nodes;
+        have_last_best = 1;
         for(int i = 0; i < n; i++)
-            last_scores[i] = scores[i];
-        for(int i = 0; i < n; i++)
-            printf("score of move [%d|%d] %d: %f\n", moves[i].play.left, moves[i].play.right, moves[i].type, last_scores[i]);
-        printf("depth: %d, best move = [%d|%d] %d, nodes: %d\n", depth, last_best.play.left, last_best.play.right, last_best.type, prev_nodes);
+            printf("score of move [%d|%d] %d: %f\n", moves[i].play.left, moves[i].play.right, moves[i].type, scores[i]);
+        printf("depth: %d, best move = [%d|%d] %d, nodes: %d\n", depth, last_best.play.left, last_best.play.right, last_best.type, nodes);
+        if(!pruned && !hit_horizon)
+            break;
         if(pruned && !hit_horizon)
             prune = 0;
         depth++;
-        nodes = 0;
-        best = best_move(g, moves, scores, n, depth, prune, &nodes, &pruned, &hit_horizon);
     }
     reset_fallback();
-    for(int i = 0; i < n; i++)
-        printf("score of move [%d|%d] %d: %f\n", moves[i].play.left, moves[i].play.right, moves[i].type, last_scores[i]);
-    printf("best move: [%d|%d] %d\n", last_best.play.left, last_best.play.right, best.type);
+    if(have_last_best)
+        printf("best move: [%d|%d] %d\n", last_best.play.left, last_best.play.right, last_best.type);
     return last_best;
 }
 #endif

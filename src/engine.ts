@@ -313,8 +313,6 @@ export async function createEngine(
       const startSearchEpoch = ++searchEpoch;
       m._reset_fallback();
       let currentDepth = 1;
-      let lastNumberOfExploredNodes = 0;
-      let currentNumberOfExploredNodes = 0;
       let prune = true;
       let pruned = false;
       let hitHorizon = false;
@@ -347,12 +345,7 @@ export async function createEngine(
           prune = false;
         }
         currentDepth++;
-        lastNumberOfExploredNodes = currentNumberOfExploredNodes;
-        currentNumberOfExploredNodes = searchResult.numberOfExploredNodes;
-      } while (
-        currentNumberOfExploredNodes > lastNumberOfExploredNodes &&
-        (pruned || hitHorizon)
-      );
+      } while (pruned || hitHorizon);
       await onProgress({ status: "finished" });
     },
 
