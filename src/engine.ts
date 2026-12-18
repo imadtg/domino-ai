@@ -2,8 +2,8 @@ import createModule from "./index.mjs";
 
 interface SearchDepthOutcome {
   result: AiSearchResult;
-  needsExact: boolean;
-  complete: boolean;
+  pruned: boolean;
+  hitHorizon: boolean;
 }
 
 export interface Piece {
@@ -126,7 +126,7 @@ export async function createEngine(
     const cDepth = depth === Number.POSITIVE_INFINITY ? -1 : depth;
     if (m._get_fallback()) {
       m._reset_fallback();
-      return { result: { status: "aborted" }, needsExact: false, complete: false };
+      return { result: { status: "aborted" }, pruned: false, hitHorizon: false };
     }
     const cantPassPtr = m._alloc_int();
     const numberOfPlayingMovesPtr = m._alloc_int();
@@ -134,8 +134,8 @@ export async function createEngine(
     const movePtr = m._alloc_move();
     const scorePtr = m._alloc_float();
     const numberOfExploredNodesPtr = m._alloc_int();
-    const needsExactPtr = m._alloc_int();
-    const completePtr = m._alloc_int();
+    const prunedPtr = m._alloc_int();
+    const hitHorizonPtr = m._alloc_int();
     try {
       m._get_playing_moves(
         gamePtr,
@@ -156,12 +156,12 @@ export async function createEngine(
         prune ? 1 : 0,
         scorePtr,
         numberOfExploredNodesPtr,
-        needsExactPtr,
-        completePtr,
+        prunedPtr,
+        hitHorizonPtr,
       );
       if (m._get_fallback()) {
         m._reset_fallback();
-        return { result: { status: "aborted" }, needsExact: false, complete: false };
+        return { result: { status: "aborted" }, pruned: false, hitHorizon: false };
       }
       const RIGHT = m._get_RIGHT();
       const rawScore = m._deref_float(scorePtr);
@@ -180,8 +180,8 @@ export async function createEngine(
           score,
           numberOfExploredNodes: m._deref_int(numberOfExploredNodesPtr),
         },
-        needsExact: m._deref_int(needsExactPtr) !== 0,
-        complete: m._deref_int(completePtr) !== 0,
+        pruned: m._deref_int(prunedPtr) !== 0,
+        hitHorizon: m._deref_int(hitHorizonPtr) !== 0,
       };
     } finally {
       freeAll(
@@ -191,8 +191,8 @@ export async function createEngine(
         movePtr,
         scorePtr,
         numberOfExploredNodesPtr,
-        needsExactPtr,
-        completePtr,
+        prunedPtr,
+        hitHorizonPtr,
       );
     }
   }
@@ -322,13 +322,16 @@ export async function createEngine(
       let lastNumberOfExploredNodes = 0;
       let currentNumberOfExploredNodes = 0;
       let prune = true;
-      let complete = false;
+      let pruned = false;
+      let hitHorizon = false;
       do {
         const {
           result: searchResult,
-          needsExact,
-          complete: searchComplete,
+          pruned: searchPruned,
+          hitHorizon: searchHitHorizon,
         } = searchDepth(currentDepth, prune);
+        pruned = searchPruned;
+        hitHorizon = searchHitHorizon;
         if (searchResult.status === "aborted") {
           await onProgress({ status: "interrupted" });
           return;
@@ -350,16 +353,15 @@ export async function createEngine(
           await onProgress({ status: "interrupted" });
           return;
         }
-        if (needsExact) {
+        if (pruned && !hitHorizon) {
           prune = false;
         }
-        complete = searchComplete;
         currentDepth++;
         lastNumberOfExploredNodes = currentNumberOfExploredNodes;
         currentNumberOfExploredNodes = searchResult.numberOfExploredNodes;
       } while (
         currentNumberOfExploredNodes > lastNumberOfExploredNodes &&
-        !complete
+        (pruned || hitHorizon)
       );
       await onProgress({ status: "finished" });
     },

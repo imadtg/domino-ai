@@ -317,17 +317,17 @@ static float expectiminimax(Game *g, int depth, int root_turn, float path_prob, 
     return prob * pass_score + (1.0f - prob) * best_score;
 }
 
-Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prune, int *nodes, int *needs_exact, int *complete){
+Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prune, int *nodes, int *pruned, int *hit_horizon){
     float dummy_scores[n];
-    int dummy_nodes, dummy_needs_exact, dummy_complete;
+    int dummy_nodes, dummy_pruned, dummy_hit_horizon;
     if(scores == NULL)
         scores = dummy_scores;
     if(nodes == NULL)
         nodes = &dummy_nodes;
-    if(needs_exact == NULL)
-        needs_exact = &dummy_needs_exact;
-    if(complete == NULL)
-        complete = &dummy_complete;
+    if(pruned == NULL)
+        pruned = &dummy_pruned;
+    if(hit_horizon == NULL)
+        hit_horizon = &dummy_hit_horizon;
     Move best;
     int pc = g->pass_counter;
     int root_turn = g->turn;
@@ -364,18 +364,18 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
             }
         }
     }
-    *needs_exact = !get_fallback() && !(all_flags & SEARCH_FLAG_HIT_HORIZON) && (all_flags & SEARCH_FLAG_PRUNED);
-    *complete = !get_fallback() && all_flags == 0;
+    *pruned = (all_flags & SEARCH_FLAG_PRUNED) != 0;
+    *hit_horizon = (all_flags & SEARCH_FLAG_HIT_HORIZON) != 0;
     return best;
 }
 
 #ifdef _WIN32
 Move iterative_deepening(Game *g, Move moves[], int n){
     SetConsoleCtrlHandler((PHANDLER_ROUTINE)interrupt_search, TRUE);
-    int depth = 1, nodes = 0, prev_nodes = 0, prune = 1, needs_exact = 0, complete = 0;
+    int depth = 1, nodes = 0, prev_nodes = 0, prune = 1, pruned = 0, hit_horizon = 0;
     float scores[n], last_scores[n];
-    Move best = best_move(g, moves, scores, n, depth, prune, &nodes, &needs_exact, &complete), last_best;
-    while(!get_fallback() && prev_nodes < nodes && !complete){
+    Move best = best_move(g, moves, scores, n, depth, prune, &nodes, &pruned, &hit_horizon), last_best;
+    while(!get_fallback() && prev_nodes < nodes && (pruned || hit_horizon)){
         last_best = best;
         prev_nodes = nodes;
         for(int i = 0; i < n; i++)
@@ -383,11 +383,11 @@ Move iterative_deepening(Game *g, Move moves[], int n){
         for(int i = 0; i < n; i++)
             printf("score of move [%d|%d] %d: %f\n", moves[i].play.left, moves[i].play.right, moves[i].type, last_scores[i]);
         printf("depth: %d, best move = [%d|%d] %d, nodes: %d\n", depth, last_best.play.left, last_best.play.right, last_best.type, prev_nodes);
-        if(needs_exact)
+        if(pruned && !hit_horizon)
             prune = 0;
         depth++;
         nodes = 0;
-        best = best_move(g, moves, scores, n, depth, prune, &nodes, &needs_exact, &complete);
+        best = best_move(g, moves, scores, n, depth, prune, &nodes, &pruned, &hit_horizon);
     }
     reset_fallback();
     for(int i = 0; i < n; i++)
