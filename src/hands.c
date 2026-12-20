@@ -1,355 +1,225 @@
 #include "hands.h"
 
-int calc_solid_weight(int player, Hands *hands){
-    int w = 0;
-    for(int i = 0; i < PIPS; i++){
-        for(int j = 0; j <= i; j++){
-            if(sole_possession(player, hands, i, j)){
-                w += i + j;
+const uint8_t TILE_ID[PIPS][PIPS] = {
+    { 0,  1,  3,  6, 10, 15, 21},
+    { 1,  2,  4,  7, 11, 16, 22},
+    { 3,  4,  5,  8, 12, 17, 23},
+    { 6,  7,  8,  9, 13, 18, 24},
+    {10, 11, 12, 13, 14, 19, 25},
+    {15, 16, 17, 18, 19, 20, 26},
+    {21, 22, 23, 24, 25, 26, 27}
+};
+
+const uint32_t TILE_BIT[PIPS][PIPS] = {
+    {0x0000001u, 0x0000002u, 0x0000008u, 0x0000040u, 0x0000400u, 0x0008000u, 0x0200000u},
+    {0x0000002u, 0x0000004u, 0x0000010u, 0x0000080u, 0x0000800u, 0x0010000u, 0x0400000u},
+    {0x0000008u, 0x0000010u, 0x0000020u, 0x0000100u, 0x0001000u, 0x0020000u, 0x0800000u},
+    {0x0000040u, 0x0000080u, 0x0000100u, 0x0000200u, 0x0002000u, 0x0040000u, 0x1000000u},
+    {0x0000400u, 0x0000800u, 0x0001000u, 0x0002000u, 0x0004000u, 0x0080000u, 0x2000000u},
+    {0x0008000u, 0x0010000u, 0x0020000u, 0x0040000u, 0x0080000u, 0x0100000u, 0x4000000u},
+    {0x0200000u, 0x0400000u, 0x0800000u, 0x1000000u, 0x2000000u, 0x4000000u, 0x8000000u}
+};
+
+const uint8_t TILE_HI[DCOUNT] = {0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6};
+const uint8_t TILE_LO[DCOUNT] = {0, 0, 1, 0, 1, 2, 0, 1, 2, 3, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6};
+const uint8_t TILE_WEIGHT[DCOUNT] = {0, 1, 2, 2, 3, 4, 3, 4, 5, 6, 4, 5, 6, 7, 8, 5, 6, 7, 8, 9, 10, 6, 7, 8, 9, 10, 11, 12};
+
+const uint32_t PIP_MASK[PIPS] = {0x020844bu, 0x0410896u, 0x0821138u, 0x10423c0u, 0x2087c00u, 0x41f8000u, 0xfe00000u};
+
+// Packed (popcount << 8) | pip_weight for each 7-bit tile chunk (max total weight 168 < 256).
+const uint16_t PW_LUT[4][128] = {
+    {
+        0x000u, 0x100u, 0x101u, 0x201u, 0x102u, 0x202u, 0x203u, 0x303u, 0x102u, 0x202u, 0x203u, 0x303u,
+        0x204u, 0x304u, 0x305u, 0x405u, 0x103u, 0x203u, 0x204u, 0x304u, 0x205u, 0x305u, 0x306u, 0x406u,
+        0x205u, 0x305u, 0x306u, 0x406u, 0x307u, 0x407u, 0x408u, 0x508u, 0x104u, 0x204u, 0x205u, 0x305u,
+        0x206u, 0x306u, 0x307u, 0x407u, 0x206u, 0x306u, 0x307u, 0x407u, 0x308u, 0x408u, 0x409u, 0x509u,
+        0x207u, 0x307u, 0x308u, 0x408u, 0x309u, 0x409u, 0x40au, 0x50au, 0x309u, 0x409u, 0x40au, 0x50au,
+        0x40bu, 0x50bu, 0x50cu, 0x60cu, 0x103u, 0x203u, 0x204u, 0x304u, 0x205u, 0x305u, 0x306u, 0x406u,
+        0x205u, 0x305u, 0x306u, 0x406u, 0x307u, 0x407u, 0x408u, 0x508u, 0x206u, 0x306u, 0x307u, 0x407u,
+        0x308u, 0x408u, 0x409u, 0x509u, 0x308u, 0x408u, 0x409u, 0x509u, 0x40au, 0x50au, 0x50bu, 0x60bu,
+        0x207u, 0x307u, 0x308u, 0x408u, 0x309u, 0x409u, 0x40au, 0x50au, 0x309u, 0x409u, 0x40au, 0x50au,
+        0x40bu, 0x50bu, 0x50cu, 0x60cu, 0x30au, 0x40au, 0x40bu, 0x50bu, 0x40cu, 0x50cu, 0x50du, 0x60du,
+        0x40cu, 0x50cu, 0x50du, 0x60du, 0x50eu, 0x60eu, 0x60fu, 0x70fu
+    },
+    {
+        0x000u, 0x104u, 0x105u, 0x209u, 0x106u, 0x20au, 0x20bu, 0x30fu, 0x104u, 0x208u, 0x209u, 0x30du,
+        0x20au, 0x30eu, 0x30fu, 0x413u, 0x105u, 0x209u, 0x20au, 0x30eu, 0x20bu, 0x30fu, 0x310u, 0x414u,
+        0x209u, 0x30du, 0x30eu, 0x412u, 0x30fu, 0x413u, 0x414u, 0x518u, 0x106u, 0x20au, 0x20bu, 0x30fu,
+        0x20cu, 0x310u, 0x311u, 0x415u, 0x20au, 0x30eu, 0x30fu, 0x413u, 0x310u, 0x414u, 0x415u, 0x519u,
+        0x20bu, 0x30fu, 0x310u, 0x414u, 0x311u, 0x415u, 0x416u, 0x51au, 0x30fu, 0x413u, 0x414u, 0x518u,
+        0x415u, 0x519u, 0x51au, 0x61eu, 0x107u, 0x20bu, 0x20cu, 0x310u, 0x20du, 0x311u, 0x312u, 0x416u,
+        0x20bu, 0x30fu, 0x310u, 0x414u, 0x311u, 0x415u, 0x416u, 0x51au, 0x20cu, 0x310u, 0x311u, 0x415u,
+        0x312u, 0x416u, 0x417u, 0x51bu, 0x310u, 0x414u, 0x415u, 0x519u, 0x416u, 0x51au, 0x51bu, 0x61fu,
+        0x20du, 0x311u, 0x312u, 0x416u, 0x313u, 0x417u, 0x418u, 0x51cu, 0x311u, 0x415u, 0x416u, 0x51au,
+        0x417u, 0x51bu, 0x51cu, 0x620u, 0x312u, 0x416u, 0x417u, 0x51bu, 0x418u, 0x51cu, 0x51du, 0x621u,
+        0x416u, 0x51au, 0x51bu, 0x61fu, 0x51cu, 0x620u, 0x621u, 0x725u
+    },
+    {
+        0x000u, 0x108u, 0x105u, 0x20du, 0x106u, 0x20eu, 0x20bu, 0x313u, 0x107u, 0x20fu, 0x20cu, 0x314u,
+        0x20du, 0x315u, 0x312u, 0x41au, 0x108u, 0x210u, 0x20du, 0x315u, 0x20eu, 0x316u, 0x313u, 0x41bu,
+        0x20fu, 0x317u, 0x314u, 0x41cu, 0x315u, 0x41du, 0x41au, 0x522u, 0x109u, 0x211u, 0x20eu, 0x316u,
+        0x20fu, 0x317u, 0x314u, 0x41cu, 0x210u, 0x318u, 0x315u, 0x41du, 0x316u, 0x41eu, 0x41bu, 0x523u,
+        0x211u, 0x319u, 0x316u, 0x41eu, 0x317u, 0x41fu, 0x41cu, 0x524u, 0x318u, 0x420u, 0x41du, 0x525u,
+        0x41eu, 0x526u, 0x523u, 0x62bu, 0x10au, 0x212u, 0x20fu, 0x317u, 0x210u, 0x318u, 0x315u, 0x41du,
+        0x211u, 0x319u, 0x316u, 0x41eu, 0x317u, 0x41fu, 0x41cu, 0x524u, 0x212u, 0x31au, 0x317u, 0x41fu,
+        0x318u, 0x420u, 0x41du, 0x525u, 0x319u, 0x421u, 0x41eu, 0x526u, 0x41fu, 0x527u, 0x524u, 0x62cu,
+        0x213u, 0x31bu, 0x318u, 0x420u, 0x319u, 0x421u, 0x41eu, 0x526u, 0x31au, 0x422u, 0x41fu, 0x527u,
+        0x420u, 0x528u, 0x525u, 0x62du, 0x31bu, 0x423u, 0x420u, 0x528u, 0x421u, 0x529u, 0x526u, 0x62eu,
+        0x422u, 0x52au, 0x527u, 0x62fu, 0x528u, 0x630u, 0x62du, 0x735u
+    },
+    {
+        0x000u, 0x106u, 0x107u, 0x20du, 0x108u, 0x20eu, 0x20fu, 0x315u, 0x109u, 0x20fu, 0x210u, 0x316u,
+        0x211u, 0x317u, 0x318u, 0x41eu, 0x10au, 0x210u, 0x211u, 0x317u, 0x212u, 0x318u, 0x319u, 0x41fu,
+        0x213u, 0x319u, 0x31au, 0x420u, 0x31bu, 0x421u, 0x422u, 0x528u, 0x10bu, 0x211u, 0x212u, 0x318u,
+        0x213u, 0x319u, 0x31au, 0x420u, 0x214u, 0x31au, 0x31bu, 0x421u, 0x31cu, 0x422u, 0x423u, 0x529u,
+        0x215u, 0x31bu, 0x31cu, 0x422u, 0x31du, 0x423u, 0x424u, 0x52au, 0x31eu, 0x424u, 0x425u, 0x52bu,
+        0x426u, 0x52cu, 0x52du, 0x633u, 0x10cu, 0x212u, 0x213u, 0x319u, 0x214u, 0x31au, 0x31bu, 0x421u,
+        0x215u, 0x31bu, 0x31cu, 0x422u, 0x31du, 0x423u, 0x424u, 0x52au, 0x216u, 0x31cu, 0x31du, 0x423u,
+        0x31eu, 0x424u, 0x425u, 0x52bu, 0x31fu, 0x425u, 0x426u, 0x52cu, 0x427u, 0x52du, 0x52eu, 0x634u,
+        0x217u, 0x31du, 0x31eu, 0x424u, 0x31fu, 0x425u, 0x426u, 0x52cu, 0x320u, 0x426u, 0x427u, 0x52du,
+        0x428u, 0x52eu, 0x52fu, 0x635u, 0x321u, 0x427u, 0x428u, 0x52eu, 0x429u, 0x52fu, 0x530u, 0x636u,
+        0x42au, 0x530u, 0x531u, 0x637u, 0x532u, 0x638u, 0x639u, 0x73fu
+    }
+};
+
+KEEPALIVE
+void collapse_piece(int player, Hands *hands, int i, int j) {
+    uint32_t bit = TILE_BIT[i][j];
+    uint32_t multi = hands_multi(hands);
+    if (!(multi & bit) || !(hands->poss[player] & bit))
+        return;
+    uint32_t keep = ~bit;
+    hands->poss[0] &= keep;
+    hands->poss[1] &= keep;
+    hands->poss[2] &= keep;
+    hands->poss[player] |= bit;
+}
+
+KEEPALIVE
+void absent_piece(int player, Hands *hands, int i, int j) {
+    uint32_t bit = TILE_BIT[i][j];
+    uint32_t multi = hands_multi(hands);
+    if (!(hands->poss[player] & bit) || !(multi & bit))
+        return;
+    hands->poss[player] &= ~bit;
+}
+
+KEEPALIVE
+void emit_collapse(Hands *hands) {
+    for (;;) {
+        uint32_t p0 = hands->poss[0];
+        uint32_t p1 = hands->poss[1];
+        uint32_t p2 = hands->poss[2];
+        uint32_t multi = (p0 & p1) | (p0 & p2) | (p1 & p2);
+        if (!multi)
+            return;
+        int multi_cnt = -1;
+        int changed = 0;
+        for (int p = 0; p <= NP; p++) {
+            uint32_t pm = hands->poss[p];
+            uint32_t liq = pm & multi;
+            if (!liq)
+                continue;
+            uint32_t sol = pm & ~multi;
+            int ssz = sol ? popcnt28(sol) : 0;
+            int need = (int)hands->hand_sizes[p] - ssz;
+            if (need == 0) {
+                hands->poss[p] = sol;
+                changed = 1;
+                break;
+            }
+            int lsz;
+            if (liq == multi) {
+                if (multi_cnt < 0)
+                    multi_cnt = popcnt28(multi);
+                lsz = multi_cnt;
+            } else {
+                lsz = popcnt28(liq);
+            }
+            if (need == lsz) {
+                uint32_t keep = ~liq;
+                if (p != 0) hands->poss[0] &= keep;
+                if (p != 1) hands->poss[1] &= keep;
+                if (p != 2) hands->poss[2] &= keep;
+                changed = 1;
+                break;
             }
         }
-    }
-    return w;
-}
-
-int calc_liquid_weight(int player, Hands *hands, int *size){
-    int w = 0;
-    *size = 0;
-    for(int i = 0; i < PIPS; i++){
-        for(int j = 0; j <= i; j++){
-            if(possible_possession(player, hands, i, j) && !certain(hands, i, j)){
-                w += i + j;
-                (*size)++;
-            }
-        }
-    }
-    return w;
-}
-
-float calc_collapsed_liquid_weight(int player, Hands *hands, int collapsing_size){
-    int size, w;
-    w = calc_liquid_weight(player, hands, &size);
-    if(!size)
-        return 0.0;
-    return (float) (w * collapsing_size) / size;   
-}
-
-float calc_true_liquid_weight(int player, Hands *hands){
-    return calc_collapsed_liquid_weight(player, hands, hands->hand_sizes[player] - hands->solid_groups[player].size);
-}
-
-float calc_weight(int player, Hands *hands){
-    return calc_solid_weight(player, hands) + calc_true_liquid_weight(player, hands);
-}
-
-void increment_solid(int player, Hands *hands, int i, int j){
-    hands->solid_groups[player].size++;
-    hands->solid_groups[player].weight += i + j;
-}
-
-void decrement_solid(int player, Hands *hands, int i, int j){
-    hands->solid_groups[player].size--;
-    hands->solid_groups[player].weight -= i + j;
-}
-
-void increment_liquid(int player, Hands *hands, int i, int j){
-    /*hands->liquid_hand_sizes[player]++;
-    hands->liquid_weights[player] += i + j;*/
-    //hands->liquid_hand_sizes[player]++;
-    hands->liquid_groups[player].size++;
-    hands->liquid_groups[player].weight += i + j;
-}
-
-void decrement_liquid(int player, Hands *hands, int i, int j){
-    /*hands->liquid_hand_sizes[player]--;
-    hands->liquid_weights[player] -= i + j;*/
-    hands->liquid_groups[player].size--;
-    hands->liquid_groups[player].weight -= i + j;
-}
-
-void convert_to_solid(int player, Hands *hands, int i, int j){
-    decrement_liquid(player, hands, i, j);
-    increment_solid(player, hands, i, j);
-}
-
-void convert_to_liquid(int player, Hands *hands, int i, int j){
-    decrement_solid(player, hands, i, j);
-    increment_liquid(player, hands, i, j);
-}
-
-void set_ownership(int value, Hands *hands, int i, int j){
-    hands->ownership[i][j] = value;
-    hands->ownership[j][i] = value;
-}
-
-void or_ownership(int value, Hands *hands, int i, int j){
-    hands->ownership[i][j] |= value;
-    hands->ownership[j][i] |= value;
-}
-
-void and_ownership(int value, Hands *hands, int i, int j){
-    hands->ownership[i][j] &= value;
-    hands->ownership[j][i] &= value;
-}
-
-int possible_possession(int player, Hands *hands, int i, int j){
-    return hands->ownership[i][j] & (1 << player);
-}
-
-int sole_possession(int player, Hands *hands, int i, int j){
-    return hands->ownership[i][j] == (1 << player);
-}
-
-int no_possession(Hands *hands, int i, int j){
-    return !hands->ownership[i][j];
-}
-
-// essentially tests if we know for certain where a piece is, 
-// whether in a player's hand, the boneyard, or already played.
-int certain(Hands *hands, int i, int j){ 
-    return !(hands->ownership[i][j] & (hands->ownership[i][j] - 1));
-}
-
-// returns the sole owner of a piece, assuming he exists.
-int sole_owner(Hands *hands, int i, int j){
-    return __builtin_ctz(hands->ownership[i][j]);
-}
-
-int hand_is_solid(int player, Hands *hands){
-    return hands->liquid_groups[player].size == 0;
-}
-
-int hand_is_liquid(int player, Hands *hands){
-    return hands->solid_groups[player].size == 0;
-}
-
-int hand_is_empty(int player, Hands *hands){
-    return hands->hand_sizes[player] == 0;
-}
-
-int boneyard_is_pickable(Hands *hands){
-#if BLOCK
-    return 0;
-#else
-    return !hand_is_empty(BONEYARD, hands);
-#endif
-}
-
-// perfect boneyard picks
-void set_sole_owner_pick(int player, Hands *hands, int i, int j){ // needs not be optimized
-    if(certain(hands, i, j)){
-        decrement_solid(BONEYARD, hands, i, j);
-    } else {
-        for(int p = 0; p <= NP; p++){
-            if(possible_possession(p, hands, i, j))
-                decrement_liquid(p, hands, i, j);
-        }
-    }
-    increment_solid(player, hands, i, j);
-    set_ownership((1 << player), hands, i, j);
-}
-
-KEEPALIVE
-void collapse_piece(int player, Hands *hands, int i, int j){ // collapse piece to the player
-    if(certain(hands, i, j) || !possible_possession(player, hands, i, j))
-        return;
-    for(int p = 0; p <= NP; p++){
-        if(possible_possession(p, hands, i, j) && p != player)
-            decrement_liquid(p, hands, i, j);
-    }
-    convert_to_solid(player, hands, i, j);
-    set_ownership((1 << player), hands, i, j);
-}
-
-KEEPALIVE
-void absent_piece(int player, Hands *hands, int i, int j){ // piece is not in the player's hand
-    if(!possible_possession(player, hands, i, j) || certain(hands, i, j))
-        return;
-    and_ownership(~(1 << player), hands, i, j);
-    decrement_liquid(player, hands, i, j);
-    if(certain(hands, i, j))
-        convert_to_solid(sole_owner(hands, i, j), hands, i, j);
-}
-
-// game start, sets the piece to be owned by the player
-void set_sole_owner_start(int player, Hands *hands, int i, int j){ // unused
-    increment_solid(player, hands, i, j);
-    set_ownership((1 << player), hands, i, j);
-}
-
-// game start, sets the piece to not be owned by this person in the game start,
-// essentially sets it as possible to be owned by everyone other than this player,
-// never used on a boneyard. assumes that there is atleast two possible owners outside of this player.
-void set_outside_owner_start(int player, Hands *hands, int i, int j){ // unused
-    for(int p = 0; p <= NP; p++){
-        if(p != player)
-            increment_liquid(p, hands, i, j);
-    }
-    set_ownership((1 << (NP + 1)) - 1 - (1 << player), hands, i, j);
-}
-
-// set this domino to be in every player's liquid group.
-void set_everywhere_start(Hands *hands, int i, int j){ // needs not be optimized
-    for(int p = 0; p <= NP; p++){
-        increment_liquid(p, hands, i, j);
-    }
-    set_ownership((1 << (NP + 1)) - 1, hands, i, j);
-}
-
-void set_possible_owner_pick(int player, Hands *hands, int i, int j){ // imperfect picks, needs not be optimized
-    if(possible_possession(player, hands, i, j))
-        return;
-    if(certain(hands, i, j))
-        convert_to_liquid(BONEYARD, hands, i, j);
-    increment_liquid(player, hands, i, j);
-    or_ownership((1 << player), hands, i, j);
-}
-
-void clear_owner_pass(int player, Hands *hands, int i, int j){ // passes, (works for hand collapses).
-    absent_piece(player, hands, i, j);
-}
-
-void clear_owner_play(int player, Hands *hands, int i, int j){ // plays, (can't be used to erase a piece because it assumes the player has it in a liquid group or a solid group).
-    if(certain(hands, i, j)){
-        decrement_solid(player, hands, i, j);
-    } else {
-        for(int p = 0; p <= NP; p++){
-            if(possible_possession(p, hands, i, j))
-                decrement_liquid(p, hands, i, j);
-        }
-    }
-    set_ownership(0, hands, i, j);
-}
-
-// collapse hand, assumes that part of the hand is liquid.
-void collapse_hand_solidify(int player, Hands *hands){
-    for(int i = 0; i < PIPS; i++){
-        for(int j = 0; j <= i; j++){
-            if(possible_possession(player, hands, i, j) && !certain(hands, i, j))
-                collapse_piece(player, hands, i, j);
-        }
+        if (!changed)
+            return;
     }
 }
 
-void collapse_hand_evaporate(int player, Hands *hands){
-    for(int i = 0; i < PIPS; i++){
-        for(int j = 0; j <= i; j++){
-            if(possible_possession(player, hands, i, j) && !certain(hands, i, j))
-                absent_piece(player, hands, i, j);
-        }
-    }
-}
-
-void cascade_collapse(int player, Hands *hands){
-    if(!collapse_hand(player, hands)) return;
-    for(int p = 0; p <= NP; p++){
-        if(p != player)
-            cascade_collapse(p, hands);
-    }
-}
-
-int collapse_hand(int player, Hands *hands){
-    if(hand_is_solid(player, hands))
-        return 0;
-    if(hands->hand_sizes[player] - hands->solid_groups[player].size == hands->liquid_groups[player].size){
-        collapse_hand_solidify(player, hands);
-        return 1;
-    } else if(hands->hand_sizes[player] - hands->solid_groups[player].size == 0){
-        collapse_hand_evaporate(player, hands);
-        return 1;
-    }
-    return 0;
-}
-
-KEEPALIVE
-void emit_collapse(Hands *hands){
-    for(int p = 0; p <= NP; p++){
-        cascade_collapse(p, hands);
-    }
-}
-
-int solid_weight(Hands *hands, int player){
-    return hands->solid_groups[player].weight;
-}
-
-float collapsed_liquid_weight(Hands *hands, int player){
-    if(hands->liquid_groups[player].size == 0)
-        return 0.0f;
-    return (float) (hands->liquid_groups[player].weight * (hands->hand_sizes[player] - hands->solid_groups[player].size)) / hands->liquid_groups[player].size;
-}
-
-float weight(Hands *hands, int player){
-    return collapsed_liquid_weight(hands, player) + solid_weight(hands, player);
-}
-
-void print_hand(Hands *hands, int player) {
-    if(player == BONEYARD) printf("Boneyard:");
+void print_hand(const Hands *hands, int player) {
+    if (player == BONEYARD) printf("Boneyard:");
     else printf("Player %d:", player);
-    for(int i = 0; i < PIPS; i++) {
-        for(int j = 0; j <= i; j++) {
-            if(possible_possession(player, hands, i, j)){
+    uint32_t multi = hands_multi(hands);
+    uint32_t pm = hands->poss[player];
+    for (int i = 0; i < PIPS; i++) {
+        for (int j = 0; j <= i; j++) {
+            uint32_t bit = TILE_BIT[i][j];
+            if (pm & bit) {
                 printf(" [%d|%d]", i, j);
-                if(certain(hands, i, j)){
+                if (!(multi & bit))
                     printf("*");
-                }
             }
         }
     }
-    int sw = solid_weight(hands, player);
-    float lw = collapsed_liquid_weight(hands, player);
-    int tsw = calc_solid_weight(player, hands);
-    float tlw = calc_true_liquid_weight(player, hands);
-    printf("\nsizes: liquid = %d, solid = %d, true = %d, weights: %d (%d)+ %f (%f)= %f\n", hands->liquid_groups[player].size, hands->solid_groups[player].size, hands->hand_sizes[player], tsw, sw, tlw, lw, weight(hands, player));
+    uint32_t sol = pm & ~multi;
+    uint32_t liq = pm & multi;
+    uint32_t spw = mask_pw(sol);
+    uint32_t lpw = mask_pw(liq);
+    int ssz = (int)(spw >> 8), sw = (int)(spw & 0xFFu);
+    int lsz = (int)(lpw >> 8), lw_sum = (int)(lpw & 0xFFu);
+    float lw = lsz ? (float)(lw_sum * ((int)hands->hand_sizes[player] - ssz)) / (float)lsz : 0.0f;
+    printf("\nsizes: liquid = %d, solid = %d, true = %d, weights: %d + %f = %f\n",
+           lsz, ssz, (int)hands->hand_sizes[player], sw, lw, sw + lw);
 }
 
-void print_hands(Hands *hands){
-    for(int i = 0; i <= NP; i++) {
+void print_hands(const Hands *hands) {
+    for (int i = 0; i <= NP; i++)
         print_hand(hands, i);
-    }
 }
 
 void get_hand_sizes(Hands *hands) {
-    // TODO: allow silent games
-    for(int i = 0; i < NP; i++){
+    int sz;
+    for (int i = 0; i < NP; i++) {
         printf("Player %d: ", i);
-        scanf("%d", &hands->hand_sizes[i]);
+        scanf("%d", &sz);
+        hands->hand_sizes[i] = (uint8_t)sz;
     }
     printf("Boneyard: ");
-    scanf("%d", &hands->hand_sizes[BONEYARD]);
+    scanf("%d", &sz);
+    hands->hand_sizes[BONEYARD] = (uint8_t)sz;
 }
 
-// initialize a hands struct
-void init_hands(Hands *hands){
-    memset(hands, 0, sizeof(*hands));
-    for(int i = 0; i < PIPS; i++){
-        for(int j = 0; j <= i; j++){
-            set_everywhere_start(hands, i, j);
-        }
-    }
+void init_hands(Hands *hands) {
+    hands->poss[0] = ALL_TILES_MASK;
+    hands->poss[1] = ALL_TILES_MASK;
+    hands->poss[2] = ALL_TILES_MASK;
+    hands->hand_sizes[0] = 0;
+    hands->hand_sizes[1] = 0;
+    hands->hand_sizes[2] = 0;
 }
 
-void get_hand(Hands *hands, int player) { // reads the dominoes of one player, while eliminating all others from this hand.
-    // TODO: make a version that allows silent games
+void get_hand(Hands *hands, int player) {
     int left, right;
-    int mask[PIPS][PIPS];
-    memset(mask, 0, PIPS * PIPS * sizeof(int));
-    if(player == BONEYARD) printf("Give boneyard: \n");
+    uint32_t mask = 0;
+    if (player == BONEYARD) printf("Give boneyard: \n");
     else printf("Give player %d's dominoes: \n", player);
-    for(int i = 0; i < hands->hand_sizes[player]; i++){
+    for (int i = 0; i < hands->hand_sizes[player]; i++) {
         printf("Give domino %d: ", i);
-        do{
+        do {
             scanf("%d %d", &left, &right);
-        }while(left < 0 || left >= PIPS || right < 0 || right >= PIPS || mask[left][right]);
-        mask[left][right] = 1;
-        mask[right][left] = 1;
+        } while (left < 0 || left >= PIPS || right < 0 || right >= PIPS || (mask & TILE_BIT[left][right]));
+        mask |= TILE_BIT[left][right];
     }
-    for(int i = 0; i < PIPS; i++){
-        for(int j = 0; j <= i; j++){
-            if(mask[i][j]){
+    for (int i = 0; i < PIPS; i++) {
+        for (int j = 0; j <= i; j++) {
+            if (mask & TILE_BIT[i][j])
                 collapse_piece(player, hands, i, j);
-            } else {
+            else
                 absent_piece(player, hands, i, j);
-            }
         }
     }
     emit_collapse(hands);
