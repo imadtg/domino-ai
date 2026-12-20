@@ -29,6 +29,8 @@ Game *alloc_game(){
 
 KEEPALIVE
 void free_game(Game *game){
+    if(!game)
+        return;
     free(game);
 }
 

@@ -83,74 +83,72 @@ const uint16_t PW_LUT[4][128] = {
 };
 
 KEEPALIVE
-void collapse_piece(int player, Hands *hands, int i, int j) {
+void collapse_piece(int player, Hands *hands, int i, int j){ // collapse piece to the player
     uint32_t bit = TILE_BIT[i][j];
     uint32_t multi = hands_multi(hands);
-    if (!(multi & bit) || !(hands->poss[player] & bit))
+    if(!(multi & bit) || !(hands->poss[player] & bit))
         return;
     uint32_t keep = ~bit;
-    hands->poss[0] &= keep;
-    hands->poss[1] &= keep;
-    hands->poss[2] &= keep;
+    for(int p = 0; p <= NP; p++){
+        hands->poss[p] &= keep;
+    }
     hands->poss[player] |= bit;
 }
 
 KEEPALIVE
-void absent_piece(int player, Hands *hands, int i, int j) {
+void absent_piece(int player, Hands *hands, int i, int j){ // piece is not in the player's hand
     uint32_t bit = TILE_BIT[i][j];
     uint32_t multi = hands_multi(hands);
-    if (!(hands->poss[player] & bit) || !(multi & bit))
+    if(!(hands->poss[player] & bit) || !(multi & bit))
         return;
     hands->poss[player] &= ~bit;
 }
 
 KEEPALIVE
-void emit_collapse(Hands *hands) {
-    for (;;) {
-        uint32_t p0 = hands->poss[0];
-        uint32_t p1 = hands->poss[1];
-        uint32_t p2 = hands->poss[2];
-        uint32_t multi = (p0 & p1) | (p0 & p2) | (p1 & p2);
-        if (!multi)
+void emit_collapse(Hands *hands){
+    for(;;){
+        uint32_t multi = hands_multi(hands);
+        if(!multi)
             return;
         int multi_cnt = -1;
         int changed = 0;
-        for (int p = 0; p <= NP; p++) {
+        for(int p = 0; p <= NP; p++){
             uint32_t pm = hands->poss[p];
             uint32_t liq = pm & multi;
-            if (!liq)
+            if(!liq)
                 continue;
             uint32_t sol = pm & ~multi;
             int ssz = sol ? popcnt28(sol) : 0;
             int need = (int)hands->hand_sizes[p] - ssz;
-            if (need == 0) {
+            if(need == 0){
                 hands->poss[p] = sol;
                 changed = 1;
                 break;
             }
             int lsz;
-            if (liq == multi) {
-                if (multi_cnt < 0)
+            if(liq == multi){
+                if(multi_cnt < 0)
                     multi_cnt = popcnt28(multi);
                 lsz = multi_cnt;
             } else {
                 lsz = popcnt28(liq);
             }
-            if (need == lsz) {
+            if(need == lsz){
                 uint32_t keep = ~liq;
-                if (p != 0) hands->poss[0] &= keep;
-                if (p != 1) hands->poss[1] &= keep;
-                if (p != 2) hands->poss[2] &= keep;
+                for(int q = 0; q <= NP; q++){
+                    if(q != p)
+                        hands->poss[q] &= keep;
+                }
                 changed = 1;
                 break;
             }
         }
-        if (!changed)
+        if(!changed)
             return;
     }
 }
 
-void print_hand(const Hands *hands, int player) {
+void print_hand(Hands *hands, int player) {
     if (player == BONEYARD) printf("Boneyard:");
     else printf("Player %d:", player);
     uint32_t multi = hands_multi(hands);
@@ -176,14 +174,16 @@ void print_hand(const Hands *hands, int player) {
            lsz, ssz, (int)hands->hand_sizes[player], sw, lw, sw + lw);
 }
 
-void print_hands(const Hands *hands) {
-    for (int i = 0; i <= NP; i++)
+void print_hands(Hands *hands){
+    for(int i = 0; i <= NP; i++) {
         print_hand(hands, i);
+    }
 }
 
 void get_hand_sizes(Hands *hands) {
+    // TODO: allow silent games
     int sz;
-    for (int i = 0; i < NP; i++) {
+    for(int i = 0; i < NP; i++){
         printf("Player %d: ", i);
         scanf("%d", &sz);
         hands->hand_sizes[i] = (uint8_t)sz;
@@ -193,13 +193,12 @@ void get_hand_sizes(Hands *hands) {
     hands->hand_sizes[BONEYARD] = (uint8_t)sz;
 }
 
-void init_hands(Hands *hands) {
-    hands->poss[0] = ALL_TILES_MASK;
-    hands->poss[1] = ALL_TILES_MASK;
-    hands->poss[2] = ALL_TILES_MASK;
-    hands->hand_sizes[0] = 0;
-    hands->hand_sizes[1] = 0;
-    hands->hand_sizes[2] = 0;
+// initialize a hands struct
+void init_hands(Hands *hands){
+    for(int p = 0; p <= NP; p++){
+        hands->poss[p] = ALL_TILES_MASK;
+        hands->hand_sizes[p] = 0;
+    }
 }
 
 void get_hand(Hands *hands, int player) {

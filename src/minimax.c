@@ -20,7 +20,7 @@ volatile uintptr_t get_fallback_ptr(){
 
 KEEPALIVE
 int get_fallback(){
-    return atomic_load_explicit(&FALLBACK, memory_order_relaxed);
+    return atomic_load_explicit(&FALLBACK, memory_order_seq_cst);
 }
 
 void set_fallback(){
@@ -57,9 +57,11 @@ float min(float x, float y){
 
 float endgame_evaluation(Game *g){
     uint32_t multi = hands_multi(&g->hands);
-    int w0 = (int)weight_with_multi(&g->hands, 0, multi);
-    int w1 = (int)weight_with_multi(&g->hands, 1, multi);
-    return (float)(w0 * (w0 > w1) - w1 * (w1 > w0));
+    int weights[NP] = {0};
+    for(int i = 0; i < NP; i++) {
+        weights[i] = weight_with_multi(&g->hands, i, multi);
+    }
+    return weights[0] * (weights[0] > weights[1]) - weights[1] * (weights[1] > weights[0]);
 }
 
 float heuristic_evaluation(Game *g){
@@ -73,13 +75,14 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
     uint32_t by = g->hands.poss[BONEYARD];
     uint32_t by_sol = by & ~multi;
     uint32_t by_liq = by & multi;
+
     uint32_t play_sol_pw = mask_pw(by_sol & play_mask);
     float n_playable = (float)(play_sol_pw >> 8);
     float w_playable = (float)(play_sol_pw & 0xFFu);
-    int possible_liquid = popcnt28(by_liq);
-    int actual_liquid = (int)g->hands.hand_sizes[BONEYARD] - popcnt28(by_sol);
+    int possible_liquid = popcnt28(by_liq); // dominoes that could be in the boneyard
+    int actual_liquid = (int)g->hands.hand_sizes[BONEYARD] - popcnt28(by_sol); // how many of them are actually in the boneyard
     if(possible_liquid > 0 && actual_liquid > 0){
-        float prob = (float)actual_liquid / possible_liquid;
+        float prob = (float) actual_liquid / possible_liquid; // probability a particular liquid domino is in the boneyard
         uint32_t play_liq_pw = mask_pw(by_liq & play_mask);
         n_playable += (float)(play_liq_pw >> 8) * prob;
         w_playable += (float)(play_liq_pw & 0xFFu) * prob;
@@ -215,20 +218,25 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
     return acc;
 }
 
-static inline void search_play_bit(Game *g, uint32_t bit, uint32_t multi, int is_right, int new_end) {
-    if (is_right)
-        g->snake.right = (int8_t)new_end;
-    else
-        g->snake.left = (int8_t)new_end;
+static inline void search_play_bit(Game *g, uint32_t bit, uint32_t multi, int8_t *end_ptr, int new_end){
+    *end_ptr = (int8_t)new_end;
     uint32_t keep = ~bit;
-    g->hands.poss[0] &= keep;
-    g->hands.poss[1] &= keep;
-    g->hands.poss[2] &= keep;
+    for(int p = 0; p <= NP; p++){
+        g->hands.poss[p] &= keep;
+    }
     g->hands.hand_sizes[g->turn]--;
-    if (multi & bit)
+    if(multi & bit)
         emit_collapse(&g->hands);
-    g->turn ^= 1;
+    g->turn = (int)((unsigned)(g->turn + 1) % NP);
     g->pass_counter = 0;
+}
+
+static inline void search_unplay_ends(Game *g, int8_t prev_left, int8_t prev_right, Hands *prev, int prev_pc){
+    g->snake.left = prev_left;
+    g->snake.right = prev_right;
+    g->turn = (int)((unsigned)(g->turn + NP - 1) % NP);
+    g->hands = *prev;
+    g->pass_counter = prev_pc;
 }
 
 float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags){
@@ -247,24 +255,23 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     }
     int pc = g->pass_counter;
     Hands anchor = g->hands;
-    Snake prev_snake = g->snake;
+    int8_t left = g->snake.left;
+    int8_t right = g->snake.right;
     float pass_score = 0, prob = 0, best_score;
     int flags = 0;
 
-    int left = prev_snake.left;
-    int right = prev_snake.right;
     uint32_t pmask = anchor.poss[g->turn];
     uint32_t multi = hands_multi(&anchor);
-    uint32_t lm = pmask & PIP_MASK[left];
-    uint32_t rm = (left != right) ? (pmask & PIP_MASK[right]) : 0u;
-    uint32_t play_union = lm | rm;
+    uint32_t side_masks[2] = {
+        pmask & PIP_MASK[left],
+        (left != right) ? (pmask & PIP_MASK[right]) : 0u,
+    };
+    int side_ends[2] = { left, right };
+    uint32_t play_union = side_masks[0] | side_masks[1];
     int cant_pass = (play_union & ~multi) != 0;
 
     if(!cant_pass){
-        int n_distinct = play_union ? popcnt28(play_union) : 0;
-        // Pass n_distinct directly (process_absence calls pass_probability_from_num_moves, which subtracts dup;
-        // add dup back or pass n_total so process_absence sees the exact same n).
-        int n_total = n_distinct + ((lm & rm) != 0);
+        int n_total = (play_union ? popcnt28(play_union) : 0) + ((side_masks[0] & side_masks[1]) != 0);
         process_absence(g, &anchor, &pass_score, &prob, n_total, depth, root_turn, path_prob, eps, nodes, &flags);
     }
     if(get_fallback()){
@@ -281,37 +288,25 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     uint32_t turn_liq = pmask & multi;
     if(turn_liq == 0){
         best_score = maximizing ? -FLT_MAX : FLT_MAX;
-        uint32_t m = lm;
-        while(m){
-            uint32_t bit = m & -m;
-            int id = __builtin_ctz(m);
-            m ^= bit;
-            search_play_bit(g, bit, multi, 0, TILE_WEIGHT[id] - left);
-            int sf = 0;
-            float score = expectiminimax(g, depth - 1, root_turn, play_prob, eps, nodes, &sf);
-            flags |= sf;
-            unplay_move(g, prev_snake, &anchor, pc);
-            if(get_fallback()){
-                *out_flags = 0;
-                return 0;
+        for(int side = 0; side < 2; side++){
+            uint32_t m = side_masks[side];
+            int8_t *end_ptr = side ? &g->snake.right : &g->snake.left;
+            int end_val = side_ends[side];
+            while(m){
+                uint32_t bit = m & -m;
+                int id = __builtin_ctz(m);
+                m ^= bit;
+                search_play_bit(g, bit, multi, end_ptr, TILE_WEIGHT[id] - end_val);
+                int sf = 0;
+                float score = expectiminimax(g, depth - 1, root_turn, play_prob, eps, nodes, &sf);
+                flags |= sf;
+                search_unplay_ends(g, left, right, &anchor, pc);
+                if(get_fallback()){
+                    *out_flags = 0;
+                    return 0;
+                }
+                best_score = maximizing ? max(best_score, score) : min(best_score, score);
             }
-            best_score = maximizing ? max(best_score, score) : min(best_score, score);
-        }
-        m = rm;
-        while(m){
-            uint32_t bit = m & -m;
-            int id = __builtin_ctz(m);
-            m ^= bit;
-            search_play_bit(g, bit, multi, 1, TILE_WEIGHT[id] - right);
-            int sf = 0;
-            float score = expectiminimax(g, depth - 1, root_turn, play_prob, eps, nodes, &sf);
-            flags |= sf;
-            unplay_move(g, prev_snake, &anchor, pc);
-            if(get_fallback()){
-                *out_flags = 0;
-                return 0;
-            }
-            best_score = maximizing ? max(best_score, score) : min(best_score, score);
         }
     } else {
         uint32_t turn_sol = pmask & ~multi;
@@ -322,57 +317,35 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         uint32_t sym_bit = (left != right) ? TILE_BIT[left][right] : 0u;
         ScoredMove sorted[MAX_NUM_PLY_MOVE];
         int n = 0;
-        uint32_t m = lm;
-        while(m){
-            uint32_t bit = m & -m;
-            int id = __builtin_ctz(m);
-            m ^= bit;
-            search_play_bit(g, bit, multi, 0, TILE_WEIGHT[id] - left);
-            int sf = 0;
-            float score = expectiminimax(g, depth - 1, root_turn, move_prob, eps, nodes, &sf);
-            flags |= sf;
-            unplay_move(g, prev_snake, &anchor, pc);
-            if(get_fallback()){
-                *out_flags = 0;
-                return 0;
+        for(int side = 0; side < 2; side++){
+            uint32_t m = side_masks[side];
+            int8_t *end_ptr = side ? &g->snake.right : &g->snake.left;
+            int end_val = side_ends[side];
+            while(m){
+                uint32_t bit = m & -m;
+                int id = __builtin_ctz(m);
+                m ^= bit;
+                search_play_bit(g, bit, multi, end_ptr, TILE_WEIGHT[id] - end_val);
+                int sf = 0;
+                float score = expectiminimax(g, depth - 1, root_turn, move_prob, eps, nodes, &sf);
+                flags |= sf;
+                search_unplay_ends(g, left, right, &anchor, pc);
+                if(get_fallback()){
+                    *out_flags = 0;
+                    return 0;
+                }
+                ScoredMove entry = {
+                    .score = score,
+                    .is_certain = (multi & bit) == 0,
+                    .is_symmetric = (bit == sym_bit),
+                };
+                int j = n++;
+                while(j > 0 && (maximizing ? (entry.score > sorted[j - 1].score) : (entry.score < sorted[j - 1].score))){
+                    sorted[j] = sorted[j - 1];
+                    j--;
+                }
+                sorted[j] = entry;
             }
-            ScoredMove entry = {
-                .score = score,
-                .is_certain = (multi & bit) == 0,
-                .is_symmetric = (bit == sym_bit),
-            };
-            int j = n++;
-            while(j > 0 && (maximizing ? (entry.score > sorted[j - 1].score) : (entry.score < sorted[j - 1].score))){
-                sorted[j] = sorted[j - 1];
-                j--;
-            }
-            sorted[j] = entry;
-        }
-        m = rm;
-        while(m){
-            uint32_t bit = m & -m;
-            int id = __builtin_ctz(m);
-            m ^= bit;
-            search_play_bit(g, bit, multi, 1, TILE_WEIGHT[id] - right);
-            int sf = 0;
-            float score = expectiminimax(g, depth - 1, root_turn, move_prob, eps, nodes, &sf);
-            flags |= sf;
-            unplay_move(g, prev_snake, &anchor, pc);
-            if(get_fallback()){
-                *out_flags = 0;
-                return 0;
-            }
-            ScoredMove entry = {
-                .score = score,
-                .is_certain = (multi & bit) == 0,
-                .is_symmetric = (bit == sym_bit),
-            };
-            int j = n++;
-            while(j > 0 && (maximizing ? (entry.score > sorted[j - 1].score) : (entry.score < sorted[j - 1].score))){
-                sorted[j] = sorted[j - 1];
-                j--;
-            }
-            sorted[j] = entry;
         }
         best_score = expected_score_from_sorted(sorted, n, liq_sz, collapsing_size);
     }
@@ -395,7 +368,6 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
     int pc = g->pass_counter;
     int root_turn = g->turn;
     Hands anchor = g->hands;
-    Snake prev_snake = g->snake;
     float best_score, score;
     int all_flags = 0;
     float search_eps = (depth < 0 || !prune) ? 0.0f : PROB_EPS;
@@ -407,7 +379,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
             score = expectiminimax(g, depth - 1, root_turn, 1.0f, search_eps, nodes, &sf);
             all_flags |= sf;
             scores[i] = score;
-            unplay_move(g, prev_snake, &anchor, pc);
+            unplay_move(g, moves[i], &anchor, pc);
             if(score > best_score){
                 best_score = score;
                 best_move = moves[i];
@@ -421,7 +393,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
             score = expectiminimax(g, depth - 1, root_turn, 1.0f, search_eps, nodes, &sf);
             all_flags |= sf;
             scores[i] = score;
-            unplay_move(g, prev_snake, &anchor, pc);
+            unplay_move(g, moves[i], &anchor, pc);
             if(score < best_score){
                 best_score = score;
                 best_move = moves[i];
