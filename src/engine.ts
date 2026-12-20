@@ -80,6 +80,7 @@ export async function createEngine(
   const m = await createModule({ ...options });
 
   m._init_fact();
+  m._init_hands_tables();
   const fallbackAddr = m._get_fallback_ptr();
   let gamePtr = allocGame();
   let stateEpoch = 0;

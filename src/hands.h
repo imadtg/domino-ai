@@ -6,12 +6,13 @@
 #define ALL_TILES_MASK 0x0FFFFFFFu
 
 // Canonical bitboard tables for double-6 dominoes (tile id 0..27).
-extern const uint32_t TILE_BIT[PIPS][PIPS];
-extern const uint8_t TILE_HI[DCOUNT];
-extern const uint8_t TILE_LO[DCOUNT];
-extern const uint8_t TILE_WEIGHT[DCOUNT];
-extern const uint32_t PIP_MASK[PIPS];
-extern const uint16_t PW_LUT[4][128];
+void init_hands_tables();
+extern uint32_t TILE_BIT[PIPS][PIPS];
+extern uint8_t TILE_HI[DCOUNT];
+extern uint8_t TILE_LO[DCOUNT];
+extern uint8_t TILE_WEIGHT[DCOUNT];
+extern uint32_t PIP_MASK[PIPS];
+extern uint16_t PW_LUT[4][128];
 
 typedef struct {
     uint32_t poss[NP + 1];      // bit id set iff tile id can be in owner's hand
