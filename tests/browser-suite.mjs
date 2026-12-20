@@ -129,6 +129,8 @@ async function runSuiteForBundle(bundle) {
       assertMove(opening.bestMove, { piece: { left: 6, right: 6 }, side: "left" }, "opening move");
       assert(Math.abs(opening.score - 8.236791) < 1e-4, `opening score: ${opening.score}`);
       assertEqual(opening.numberOfExploredNodes, 261, "opening nodes");
+      assertEqual(opening.pruned, true, "opening pruned");
+      assertEqual(opening.hitHorizon, true, "opening hitHorizon");
 
       engine.initialize({
         turn: 0,
@@ -139,6 +141,8 @@ async function runSuiteForBundle(bundle) {
       assertMove(mirrored.bestMove, opening.bestMove, "mirrored opening move");
       assert(Math.abs(mirrored.score - opening.score) < 1e-4, `mirrored score: ${mirrored.score}`);
       assertEqual(mirrored.numberOfExploredNodes, opening.numberOfExploredNodes, "mirrored nodes");
+      assertEqual(mirrored.pruned, opening.pruned, "mirrored pruned");
+      assertEqual(mirrored.hitHorizon, opening.hitHorizon, "mirrored hitHorizon");
 
       // 2. Mid-game position with active boneyard at depth 3 (plays on right)
       engine.initialize({
@@ -164,6 +168,8 @@ async function runSuiteForBundle(bundle) {
       assertMove(midgame.bestMove, { piece: { left: 5, right: 5 }, side: "right" }, "midgame move");
       assert(Math.abs(midgame.score - 10.944615) < 1e-4, `midgame score: ${midgame.score}`);
       assertEqual(midgame.numberOfExploredNodes, 120, "midgame nodes");
+      assertEqual(midgame.pruned, true, "midgame pruned");
+      assertEqual(midgame.hitHorizon, true, "midgame hitHorizon");
 
       // 3. Exact full-tree domino-out endgame via bestMove(Infinity)
       engine.initialize({
@@ -179,6 +185,8 @@ async function runSuiteForBundle(bundle) {
       assertMove(exact.bestMove, { piece: { left: 1, right: 0 }, side: "left" }, "exact move");
       assertEqual(exact.score, 9, "exact score");
       assertEqual(exact.numberOfExploredNodes, 5, "exact nodes");
+      assertEqual(exact.pruned, false, "exact pruned");
+      assertEqual(exact.hitHorizon, false, "exact hitHorizon");
 
       // 4. Exact full-tree blocked/locked perfect-info endgame via bestMove(Infinity)
       // Playing [5|2] locks out opp's [6|6] for a blocked win (+20); [6|1] or [1|0] lets opp dump [6|6] (+8)
@@ -195,6 +203,101 @@ async function runSuiteForBundle(bundle) {
       assertMove(blocked.bestMove, { piece: { left: 5, right: 2 }, side: "left" }, "blocked move");
       assertEqual(blocked.score, 20, "blocked score");
       assertEqual(blocked.numberOfExploredNodes, 14, "blocked nodes");
+      assertEqual(blocked.pruned, false, "blocked pruned");
+      assertEqual(blocked.hitHorizon, false, "blocked hitHorizon");
+    } finally {
+      engine.dispose();
+    }
+  });
+
+  await runCase("horizon-triggered pruning & exact refinement (pruned -> unpruned -> finished)", async () => {
+    const engine = await createEngine();
+    try {
+      const chain = [
+        { t: 1, p: [6, 6] },
+        { t: 0, p: [6, 0] },
+        { t: 1, p: [0, 0] },
+        { t: 0, p: [0, 1] },
+        { t: 1, p: [1, 1] },
+        { t: 0, p: [1, 3] },
+        { t: 1, p: [3, 3] },
+        { t: 0, p: [3, 5] },
+        { t: 1, p: [5, 5] },
+        { t: 0, p: [5, 2] },
+        { t: 1, p: [2, 2] },
+        { t: 0, p: [2, 4] },
+        { t: 1, p: [4, 4] },
+        { t: 0, p: [4, 6] },
+        { t: 1, p: [6, 5] },
+        { t: 0, p: [5, 1] },
+        { t: 1, p: [1, 2] },
+        { t: 0, p: [2, 0] },
+        { t: 1, p: [0, 3] },
+        { t: 0, p: [3, 4] },
+      ];
+      const selfKnown = [
+        ...chain
+          .filter((m) => m.t === 1)
+          .map((m) => ({ left: m.p[0], right: m.p[1] })),
+        { left: 3, right: 2 },
+        { left: 4, right: 0 },
+      ];
+
+      engine.initialize({
+        turn: 1,
+        hands: [
+          { count: 13 },
+          { count: 12, knownPieces: selfKnown },
+        ],
+        boneyard: { count: 3 },
+      });
+      for (let i = 0; i < chain.length; i++) {
+        const [left, right] = chain[i].p;
+        engine.playMove({ piece: { left, right }, side: i === 0 ? "left" : "right" });
+      }
+
+      const steps = [];
+      let terminalStatus = null;
+      await engine.iterativeDeepening((progress) => {
+        if (progress.status === "ongoing") {
+          steps.push({ depth: progress.depth, ...progress.searchResult });
+        } else {
+          terminalStatus = progress.status;
+        }
+      });
+
+      assertEqual(terminalStatus, "finished", "ID terminal status");
+      assert(steps.length >= 2, `expected multi-depth ID (got ${steps.length})`);
+
+      const prunedNoHorizonIdx = steps.findIndex((s) => s.pruned && !s.hitHorizon);
+      assert(
+        prunedNoHorizonIdx > 0,
+        "expected a pruned full-depth pass (pruned=true, hitHorizon=false) before refinement",
+      );
+      assert(
+        steps.slice(0, prunedNoHorizonIdx).every((s) => s.hitHorizon),
+        "all depths before pruned full-depth pass should hit horizon",
+      );
+
+      const finalStep = steps[steps.length - 1];
+      assertEqual(prunedNoHorizonIdx, steps.length - 2, "exact refinement immediately follows pruned full-depth pass");
+      assertEqual(finalStep.pruned, false, "final ID pass pruned");
+      assertEqual(finalStep.hitHorizon, false, "final ID pass hitHorizon");
+
+      const exact = engine.bestMove(Infinity);
+      assertEqual(exact.status, "success", "bestMove(Infinity) status");
+      assertEqual(exact.pruned, false, "bestMove(Infinity) pruned");
+      assertEqual(exact.hitHorizon, false, "bestMove(Infinity) hitHorizon");
+      assertMove(finalStep.bestMove, exact.bestMove, "final ID move matches bestMove(Infinity)");
+      assert(
+        Math.abs(finalStep.score - exact.score) < 1e-5,
+        `final ID score ${finalStep.score} matches exact ${exact.score}`,
+      );
+      assertEqual(
+        finalStep.numberOfExploredNodes,
+        exact.numberOfExploredNodes,
+        "final ID nodes match bestMove(Infinity)",
+      );
     } finally {
       engine.dispose();
     }

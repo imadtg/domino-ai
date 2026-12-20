@@ -30,7 +30,7 @@ engine.initialize({
 });
 ```
 
-Search with `bestMove(depth)` (or pass `Infinity` for an unlimited-depth search). `result.score` is the expected pip advantage for the side to move (`engine.turn`). Free WASM memory with `dispose()` when done:
+Search with `bestMove(depth)` (or pass `Infinity` for an exact unlimited-depth search). `result.score` is the expected pip advantage for the side to move (`engine.turn`). Finite-depth searches prune very low-probability boneyard draws with a pick-loss estimate; `result.pruned` reports whether any draw was pruned and `result.hitHorizon` reports whether any branch reached `depth = 0` (`bestMove(Infinity)` disables pruning). Free WASM memory with `dispose()` when done:
 
 ```ts
 const result = engine.bestMove(4);
@@ -43,7 +43,7 @@ engine.dispose();
 
 ### Iterative Deepening & Workers
 
-Use `iterativeDeepening(onProgress)` to stream deeper search results progressively. Because the WASM module uses `SharedArrayBuffer`, another thread can interrupt the ongoing search immediately with `Atomics.store(engine.cancelFlag, 0, 1)` (see [tests/cancel-worker.mjs](tests/cancel-worker.mjs) for a full Web Worker example):
+Use `iterativeDeepening(onProgress)` to stream deeper search results progressively. It keeps probability pruning enabled while `hitHorizon` is `true`, automatically switches to an exact unpruned refinement pass once `pruned && !hitHorizon`, and emits `"finished"` when `!pruned && !hitHorizon`. Because the WASM module uses `SharedArrayBuffer`, another thread can interrupt the ongoing search immediately with `Atomics.store(engine.cancelFlag, 0, 1)` (see [tests/cancel-worker.mjs](tests/cancel-worker.mjs) for a full Web Worker example):
 
 ```ts
 await engine.iterativeDeepening((progress) => {
