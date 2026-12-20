@@ -9,7 +9,7 @@
 // Below this root-score probability, rare pick branches are estimated with pick_loss_evaluation instead of expanded.
 #define PROB_EPS 0.03f
 
-float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags);
+float expectiminimax(Game *g, int depth, int pov_player, float path_prob, float eps, int *nodes, int *out_flags);
 
 volatile _Atomic int32_t FALLBACK = 0;
 
@@ -113,7 +113,7 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
     return heuristic_evaluation(g) + sign * pick_loss;
 }
 
-void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int root_turn, float path_prob, float eps, int *nodes, int *flags){
+void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int pov_player, float path_prob, float eps, int *nodes, int *flags){
     *prob = pass_probability_from_num_moves(g, n);
     if(*prob != 0){
         float branch_prob = path_prob * (*prob);
@@ -124,7 +124,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                 pick_all_of_boneyard.imperfect_pick.count = g->hands.hand_sizes[BONEYARD];
                 imperfect_pick(g, pick_all_of_boneyard);
                 int sf = 0;
-                *pass_score = expectiminimax(g, depth, root_turn, branch_prob, eps, nodes, &sf);
+                *pass_score = expectiminimax(g, depth, pov_player, branch_prob, eps, nodes, &sf);
                 *flags |= sf;
                 undo_imperfect_pick(g, anchor);
             } else {
@@ -137,7 +137,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                     if(nperf == 1){
                         perfect_pick(g, picking_moves[0]);
                         int sf = 0;
-                        *pass_score = expectiminimax(g, depth, root_turn, branch_prob, eps, nodes, &sf);
+                        *pass_score = expectiminimax(g, depth, pov_player, branch_prob, eps, nodes, &sf);
                         *flags |= sf;
                         undo_perfect_pick(g, anchor);
                     } else {
@@ -146,7 +146,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                     }
                 } else {
                     Hands post_absence = g->hands;
-                    if(hand_is_solid(BONEYARD, &g->hands) || g->turn == root_turn){ // do not introduce uncertainty by doing imperfect picks if either boneyard is known or it is the root player's turn.
+                    if(hand_is_solid(BONEYARD, &g->hands) || g->turn == pov_player){ // do not introduce uncertainty by doing imperfect picks if either boneyard is known or it is the POV player's turn.
                         Move perfect_picking_moves[DCOUNT];
                         int nperf;
                         get_perfect_picking_moves(g, perfect_picking_moves, &nperf);
@@ -156,7 +156,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                             for(int i = 0; i < nperf; i++){
                                 perfect_pick(g, perfect_picking_moves[i]);
                                 int sf = 0;
-                                *pass_score += expectiminimax(g, depth - 1, root_turn, child_p, eps, nodes, &sf);
+                                *pass_score += expectiminimax(g, depth - 1, pov_player, child_p, eps, nodes, &sf);
                                 *flags |= sf;
                                 undo_perfect_pick(g, &post_absence);
                             }
@@ -173,7 +173,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                             for(int i = 0; i < nplayperf; i++){
                                 perfect_pick(g, playable_perfect_picking_moves[i]);
                                 int sf = 0;
-                                pick_playable_score += expectiminimax(g, depth - 1, root_turn, child_p, eps, nodes, &sf);
+                                pick_playable_score += expectiminimax(g, depth - 1, pov_player, child_p, eps, nodes, &sf);
                                 *flags |= sf;
                                 undo_perfect_pick(g, &post_absence);
                             }
@@ -185,7 +185,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                             pick_unplayable.imperfect_pick.count = 1;
                             imperfect_pick(g, pick_unplayable);
                             int sf = 0;
-                            pick_unplayable_score = expectiminimax(g, depth - 1, root_turn, branch_prob * unplayable_prob, eps, nodes, &sf);
+                            pick_unplayable_score = expectiminimax(g, depth - 1, pov_player, branch_prob * unplayable_prob, eps, nodes, &sf);
                             *flags |= sf;
                             undo_imperfect_pick(g, &post_absence);
                         }
@@ -197,7 +197,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
         } else {
             pass(g);
             int sf = 0;
-            *pass_score = expectiminimax(g, depth, root_turn, branch_prob, eps, nodes, &sf);
+            *pass_score = expectiminimax(g, depth, pov_player, branch_prob, eps, nodes, &sf);
             *flags |= sf;
             undo_pass(g, anchor);
         }
@@ -237,7 +237,7 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
     return acc;
 }
 
-float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags){
+float expectiminimax(Game *g, int depth, int pov_player, float path_prob, float eps, int *nodes, int *out_flags){
     if(get_fallback()){
         *out_flags = 0;
         return 0;
@@ -258,7 +258,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     int flags = 0;
     get_playing_moves(g, moves, &n, &cant_pass);
     if(!cant_pass){
-        process_absence(g, &anchor, &pass_score, &prob, n, depth, root_turn, path_prob, eps, nodes, &flags);
+        process_absence(g, &anchor, &pass_score, &prob, n, depth, pov_player, path_prob, eps, nodes, &flags);
     }
     if(get_fallback()){
         *out_flags = 0;
@@ -275,7 +275,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
             int sf = 0;
-            float score = expectiminimax(g, depth - 1, root_turn, play_prob, eps, nodes, &sf);
+            float score = expectiminimax(g, depth - 1, pov_player, play_prob, eps, nodes, &sf);
             flags |= sf;
             unplay_move(g, moves[i], &anchor, pc);
             if(get_fallback()){
@@ -292,7 +292,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
             int sf = 0;
-            float score = expectiminimax(g, depth - 1, root_turn, move_prob, eps, nodes, &sf);
+            float score = expectiminimax(g, depth - 1, pov_player, move_prob, eps, nodes, &sf);
             flags |= sf;
             unplay_move(g, moves[i], &anchor, pc);
             if(get_fallback()){
@@ -330,17 +330,17 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
         hit_horizon = &dummy_hit_horizon;
     Move best_move;
     int pc = g->pass_counter;
-    int root_turn = g->turn;
+    int pov_player = g->turn;
     Hands anchor = g->hands;
     float best_score, score;
     int all_flags = 0;
     float search_eps = (depth < 0 || !prune) ? 0.0f : PROB_EPS;
-    if(root_turn){
+    if(pov_player){
         best_score = -FLT_MAX;
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
             int sf = 0;
-            score = expectiminimax(g, depth - 1, root_turn, 1.0f, search_eps, nodes, &sf);
+            score = expectiminimax(g, depth - 1, pov_player, 1.0f, search_eps, nodes, &sf);
             all_flags |= sf;
             scores[i] = score;
             unplay_move(g, moves[i], &anchor, pc);
@@ -354,7 +354,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);
             int sf = 0;
-            score = expectiminimax(g, depth - 1, root_turn, 1.0f, search_eps, nodes, &sf);
+            score = expectiminimax(g, depth - 1, pov_player, 1.0f, search_eps, nodes, &sf);
             all_flags |= sf;
             scores[i] = score;
             unplay_move(g, moves[i], &anchor, pc);
