@@ -129,6 +129,8 @@ async function runSuiteForBundle(bundle) {
       assertMove(opening.bestMove, { piece: { left: 6, right: 6 }, side: "left" }, "opening move");
       assert(Math.abs(opening.score - 8.236791) < 1e-4, `opening score: ${opening.score}`);
       assertEqual(opening.numberOfExploredNodes, 261, "opening nodes");
+      assertEqual(opening.pruned, true, "opening pruned");
+      assertEqual(opening.hitHorizon, true, "opening hitHorizon");
 
       engine.initialize({
         turn: 0,
@@ -139,6 +141,8 @@ async function runSuiteForBundle(bundle) {
       assertMove(mirrored.bestMove, opening.bestMove, "mirrored opening move");
       assert(Math.abs(mirrored.score - opening.score) < 1e-4, `mirrored score: ${mirrored.score}`);
       assertEqual(mirrored.numberOfExploredNodes, opening.numberOfExploredNodes, "mirrored nodes");
+      assertEqual(mirrored.pruned, opening.pruned, "mirrored pruned");
+      assertEqual(mirrored.hitHorizon, opening.hitHorizon, "mirrored hitHorizon");
 
       // 2. Mid-game position with active boneyard at depth 3 (plays on right)
       engine.initialize({
@@ -164,6 +168,8 @@ async function runSuiteForBundle(bundle) {
       assertMove(midgame.bestMove, { piece: { left: 5, right: 5 }, side: "right" }, "midgame move");
       assert(Math.abs(midgame.score - 10.944615) < 1e-4, `midgame score: ${midgame.score}`);
       assertEqual(midgame.numberOfExploredNodes, 120, "midgame nodes");
+      assertEqual(midgame.pruned, true, "midgame pruned");
+      assertEqual(midgame.hitHorizon, true, "midgame hitHorizon");
 
       // 3. Exact full-tree domino-out endgame via bestMove(Infinity)
       engine.initialize({
@@ -179,6 +185,8 @@ async function runSuiteForBundle(bundle) {
       assertMove(exact.bestMove, { piece: { left: 1, right: 0 }, side: "left" }, "exact move");
       assertEqual(exact.score, 9, "exact score");
       assertEqual(exact.numberOfExploredNodes, 5, "exact nodes");
+      assertEqual(exact.pruned, false, "exact pruned");
+      assertEqual(exact.hitHorizon, false, "exact hitHorizon");
 
       // 4. Exact full-tree blocked/locked perfect-info endgame via bestMove(Infinity)
       // Playing [5|2] locks out opp's [6|6] for a blocked win (+20); [6|1] or [1|0] lets opp dump [6|6] (+8)
@@ -195,6 +203,8 @@ async function runSuiteForBundle(bundle) {
       assertMove(blocked.bestMove, { piece: { left: 5, right: 2 }, side: "left" }, "blocked move");
       assertEqual(blocked.score, 20, "blocked score");
       assertEqual(blocked.numberOfExploredNodes, 14, "blocked nodes");
+      assertEqual(blocked.pruned, false, "blocked pruned");
+      assertEqual(blocked.hitHorizon, false, "blocked hitHorizon");
     } finally {
       engine.dispose();
     }
