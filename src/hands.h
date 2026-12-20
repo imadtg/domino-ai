@@ -6,7 +6,6 @@
 #define ALL_TILES_MASK 0x0FFFFFFFu
 
 // Canonical bitboard tables for double-6 dominoes (tile id 0..27).
-extern const uint8_t TILE_ID[PIPS][PIPS];
 extern const uint32_t TILE_BIT[PIPS][PIPS];
 extern const uint8_t TILE_HI[DCOUNT];
 extern const uint8_t TILE_LO[DCOUNT];
@@ -41,11 +40,11 @@ static inline uint32_t hands_multi(Hands *hands){
 }
 
 // Returns packed (popcount << 8) | pip_weight for a 28-bit tile mask.
-static inline uint32_t mask_pw(uint32_t m){
-    return (uint32_t)PW_LUT[0][m & 0x7Fu]
-         + (uint32_t)PW_LUT[1][(m >> 7) & 0x7Fu]
-         + (uint32_t)PW_LUT[2][(m >> 14) & 0x7Fu]
-         + (uint32_t)PW_LUT[3][m >> 21];
+static inline int mask_pw(uint32_t m){
+    return PW_LUT[0][m & 0x7Fu]
+         + PW_LUT[1][(m >> 7) & 0x7Fu]
+         + PW_LUT[2][(m >> 14) & 0x7Fu]
+         + PW_LUT[3][m >> 21];
 }
 
 // Ownership queries
@@ -91,16 +90,16 @@ static inline float weight_with_multi(Hands *hands, int player, uint32_t multi){
     uint32_t liquid = p & multi;
     int sw = 0, ssz = 0;
     if(solid){
-        uint32_t spw = mask_pw(solid);
-        sw = (int)(spw & 0xFFu);
-        ssz = (int)(spw >> 8);
+        int spw = mask_pw(solid);
+        sw = spw & 0xFF;
+        ssz = spw >> 8;
     }
     if(!liquid)
         return (float)sw;
-    uint32_t lpw = mask_pw(liquid);
-    int lw = (int)(lpw & 0xFFu);
-    int lsz = (int)(lpw >> 8);
-    return (float)(lw * ((int)hands->hand_sizes[player] - ssz)) / (float)lsz + (float)sw;
+    int lpw = mask_pw(liquid);
+    int lw = lpw & 0xFF;
+    int lsz = lpw >> 8;
+    return (float)(lw * (hands->hand_sizes[player] - ssz)) / (float)lsz + (float)sw;
 }
 
 static inline float weight(Hands *hands, int player){

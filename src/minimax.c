@@ -76,16 +76,16 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
     uint32_t by_sol = by & ~multi;
     uint32_t by_liq = by & multi;
 
-    uint32_t play_sol_pw = mask_pw(by_sol & play_mask);
+    int play_sol_pw = mask_pw(by_sol & play_mask);
     float n_playable = (float)(play_sol_pw >> 8);
-    float w_playable = (float)(play_sol_pw & 0xFFu);
+    float w_playable = (float)(play_sol_pw & 0xFF);
     int possible_liquid = popcnt28(by_liq); // dominoes that could be in the boneyard
-    int actual_liquid = (int)g->hands.hand_sizes[BONEYARD] - popcnt28(by_sol); // how many of them are actually in the boneyard
+    int actual_liquid = g->hands.hand_sizes[BONEYARD] - popcnt28(by_sol); // how many of them are actually in the boneyard
     if(possible_liquid > 0 && actual_liquid > 0){
         float prob = (float) actual_liquid / possible_liquid; // probability a particular liquid domino is in the boneyard
-        uint32_t play_liq_pw = mask_pw(by_liq & play_mask);
+        int play_liq_pw = mask_pw(by_liq & play_mask);
         n_playable += (float)(play_liq_pw >> 8) * prob;
-        w_playable += (float)(play_liq_pw & 0xFFu) * prob;
+        w_playable += (float)(play_liq_pw & 0xFF) * prob;
     }
 
     // negative hypergeometric: (U / (n_playable + 1)) * (unplayable_weight / U) -> U cancels
@@ -218,8 +218,8 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
     return acc;
 }
 
-static inline void search_play_bit(Game *g, uint32_t bit, uint32_t multi, int8_t *end_ptr, int new_end){
-    *end_ptr = (int8_t)new_end;
+static inline void search_play_bit(Game *g, uint32_t bit, uint32_t multi, int *end_ptr, int new_end){
+    *end_ptr = new_end;
     uint32_t keep = ~bit;
     for(int p = 0; p <= NP; p++){
         g->hands.poss[p] &= keep;
@@ -231,7 +231,7 @@ static inline void search_play_bit(Game *g, uint32_t bit, uint32_t multi, int8_t
     g->pass_counter = 0;
 }
 
-static inline void search_unplay_ends(Game *g, int8_t prev_left, int8_t prev_right, Hands *prev, int prev_pc){
+static inline void search_unplay_ends(Game *g, int prev_left, int prev_right, Hands *prev, int prev_pc){
     g->snake.left = prev_left;
     g->snake.right = prev_right;
     g->turn = (int)((unsigned)(g->turn + NP - 1) % NP);
@@ -255,8 +255,8 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     }
     int pc = g->pass_counter;
     Hands anchor = g->hands;
-    int8_t left = g->snake.left;
-    int8_t right = g->snake.right;
+    int left = g->snake.left;
+    int right = g->snake.right;
     float pass_score = 0, prob = 0, best_score;
     int flags = 0;
 
@@ -290,7 +290,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         best_score = maximizing ? -FLT_MAX : FLT_MAX;
         for(int side = 0; side < 2; side++){
             uint32_t m = side_masks[side];
-            int8_t *end_ptr = side ? &g->snake.right : &g->snake.left;
+            int *end_ptr = side ? &g->snake.right : &g->snake.left;
             int end_val = side_ends[side];
             while(m){
                 uint32_t bit = m & -m;
@@ -312,14 +312,14 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         uint32_t turn_sol = pmask & ~multi;
         int liq_sz = popcnt28(turn_liq);
         int sol_sz = turn_sol ? popcnt28(turn_sol) : 0;
-        int collapsing_size = (int)anchor.hand_sizes[g->turn] - sol_sz;
+        int collapsing_size = anchor.hand_sizes[g->turn] - sol_sz;
         float move_prob = play_prob * (float)collapsing_size / liq_sz;
         uint32_t sym_bit = (left != right) ? TILE_BIT[left][right] : 0u;
         ScoredMove sorted[MAX_NUM_PLY_MOVE];
         int n = 0;
         for(int side = 0; side < 2; side++){
             uint32_t m = side_masks[side];
-            int8_t *end_ptr = side ? &g->snake.right : &g->snake.left;
+            int *end_ptr = side ? &g->snake.right : &g->snake.left;
             int end_val = side_ends[side];
             while(m){
                 uint32_t bit = m & -m;

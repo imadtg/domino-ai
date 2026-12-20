@@ -68,7 +68,7 @@ void print_game(Game *g){
 
 KEEPALIVE
 void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_pass){
-    int count = 0;
+    *n = 0;
     uint32_t pmask = g->hands.poss[g->turn];
     if(snake_is_empty(&g->snake)){
         *cant_pass = (pmask != 0);
@@ -76,12 +76,11 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
         while(m){
             int id = __builtin_ctz(m);
             m &= m - 1;
-            moves[count].play.left = TILE_HI[id];
-            moves[count].play.right = TILE_LO[id];
-            moves[count].type = LEFT;
-            count++;
+            moves[*n].play.left = TILE_HI[id];
+            moves[*n].play.right = TILE_LO[id];
+            moves[*n].type = LEFT;
+            (*n)++;
         }
-        *n = count;
         return;
     }
     int left = g->snake.left;
@@ -93,10 +92,10 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
     while(m){
         int id = __builtin_ctz(m);
         m &= m - 1;
-        moves[count].play.left = TILE_WEIGHT[id] - left;
-        moves[count].play.right = left;
-        moves[count].type = LEFT;
-        count++;
+        moves[*n].play.left = TILE_WEIGHT[id] - left;
+        moves[*n].play.right = left;
+        moves[*n].type = LEFT;
+        (*n)++;
     }
     if(left != right){
         uint32_t rm = pmask & PIP_MASK[right];
@@ -105,32 +104,28 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
         while(m){
             int id = __builtin_ctz(m);
             m &= m - 1;
-            moves[count].play.left = right;
-            moves[count].play.right = TILE_WEIGHT[id] - right;
-            moves[count].type = RIGHT;
-            count++;
+            moves[*n].play.left = right;
+            moves[*n].play.right = TILE_WEIGHT[id] - right;
+            moves[*n].type = RIGHT;
+            (*n)++;
         }
     }
     *cant_pass = (solid_play != 0);
-    *n = count;
 }
 
 void get_perfect_picking_moves(Game *g, Move moves[], int *n){
-    int count = 0;
-    if(g->hands.hand_sizes[BONEYARD] == 0){
-        *n = 0;
+    *n = 0;
+    if(g->hands.hand_sizes[BONEYARD] == 0)
         return;
-    }
     uint32_t m = g->hands.poss[BONEYARD];
     while(m){
         int id = __builtin_ctz(m);
         m &= m - 1;
-        moves[count].perfect_pick.left = TILE_HI[id];
-        moves[count].perfect_pick.right = TILE_LO[id];
-        moves[count].type = PERFECT_PICK;
-        count++;
+        moves[*n].perfect_pick.left = TILE_HI[id];
+        moves[*n].perfect_pick.right = TILE_LO[id];
+        moves[*n].type = PERFECT_PICK;
+        (*n)++;
     }
-    *n = count;
 }
 
 void deb(Game *g){
@@ -140,23 +135,20 @@ void deb(Game *g){
 }
 
 void get_playable_perfect_picking_moves(Game *g, Move moves[], int *n){
-    int count = 0;
-    if(g->hands.hand_sizes[BONEYARD] == 0){
-        *n = 0;
+    *n = 0;
+    if(g->hands.hand_sizes[BONEYARD] == 0)
         return;
-    }
     uint32_t m = g->hands.poss[BONEYARD];
     if(!snake_is_empty(&g->snake))
         m &= (PIP_MASK[g->snake.left] | PIP_MASK[g->snake.right]);
     while(m){
         int id = __builtin_ctz(m);
         m &= m - 1;
-        moves[count].perfect_pick.left = TILE_HI[id];
-        moves[count].perfect_pick.right = TILE_LO[id];
-        moves[count].type = PERFECT_PICK;
-        count++;
+        moves[*n].perfect_pick.left = TILE_HI[id];
+        moves[*n].perfect_pick.right = TILE_LO[id];
+        moves[*n].type = PERFECT_PICK;
+        (*n)++;
     }
-    *n = count;
 }
 
 float pick_unplayable_domino_probability_from_moves(Game *g, Move play_perf[], int nplayperf){
@@ -205,7 +197,7 @@ float pass_probability(Game *g, int n){ // n is the number of distinct playable 
     uint32_t multi = hands_multi(&g->hands);
     int ssz = popcnt28(p & ~multi);
     int lsz = popcnt28(p & multi);
-    int k = (int)g->hands.hand_sizes[g->turn] - ssz; // number of unknown dominoes
+    int k = g->hands.hand_sizes[g->turn] - ssz; // number of unknown dominoes
     int m = lsz - n; // number of unknown dominoes that are not playable
     if(k > m)
         return 0.0f;
@@ -291,8 +283,8 @@ void imperfect_pick(Game *g, Move move){
     uint32_t multi = hands_multi(&g->hands);
     g->hands.poss[g->turn] = (g->hands.poss[g->turn] & ~(play_mask & multi))
                            | (g->hands.poss[BONEYARD] & ~play_mask);
-    g->hands.hand_sizes[g->turn] = (uint8_t)(g->hands.hand_sizes[g->turn] + move.imperfect_pick.count);
-    g->hands.hand_sizes[BONEYARD] = (uint8_t)(g->hands.hand_sizes[BONEYARD] - move.imperfect_pick.count);
+    g->hands.hand_sizes[g->turn] += move.imperfect_pick.count;
+    g->hands.hand_sizes[BONEYARD] -= move.imperfect_pick.count;
     emit_collapse(&g->hands);
 }
 

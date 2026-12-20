@@ -1,15 +1,5 @@
 #include "hands.h"
 
-const uint8_t TILE_ID[PIPS][PIPS] = {
-    { 0,  1,  3,  6, 10, 15, 21},
-    { 1,  2,  4,  7, 11, 16, 22},
-    { 3,  4,  5,  8, 12, 17, 23},
-    { 6,  7,  8,  9, 13, 18, 24},
-    {10, 11, 12, 13, 14, 19, 25},
-    {15, 16, 17, 18, 19, 20, 26},
-    {21, 22, 23, 24, 25, 26, 27}
-};
-
 const uint32_t TILE_BIT[PIPS][PIPS] = {
     {0x0000001u, 0x0000002u, 0x0000008u, 0x0000040u, 0x0000400u, 0x0008000u, 0x0200000u},
     {0x0000002u, 0x0000004u, 0x0000010u, 0x0000080u, 0x0000800u, 0x0010000u, 0x0400000u},
@@ -119,7 +109,7 @@ void emit_collapse(Hands *hands){
                 continue;
             uint32_t sol = pm & ~multi;
             int ssz = sol ? popcnt28(sol) : 0;
-            int need = (int)hands->hand_sizes[p] - ssz;
+            int need = hands->hand_sizes[p] - ssz;
             if(need == 0){
                 hands->poss[p] = sol;
                 changed = 1;
@@ -165,13 +155,13 @@ void print_hand(Hands *hands, int player) {
     }
     uint32_t sol = pm & ~multi;
     uint32_t liq = pm & multi;
-    uint32_t spw = mask_pw(sol);
-    uint32_t lpw = mask_pw(liq);
-    int ssz = (int)(spw >> 8), sw = (int)(spw & 0xFFu);
-    int lsz = (int)(lpw >> 8), lw_sum = (int)(lpw & 0xFFu);
-    float lw = lsz ? (float)(lw_sum * ((int)hands->hand_sizes[player] - ssz)) / (float)lsz : 0.0f;
+    int spw = mask_pw(sol);
+    int lpw = mask_pw(liq);
+    int ssz = spw >> 8, sw = spw & 0xFF;
+    int lsz = lpw >> 8, lw_sum = lpw & 0xFF;
+    float lw = lsz ? (float)(lw_sum * (hands->hand_sizes[player] - ssz)) / (float)lsz : 0.0f;
     printf("\nsizes: liquid = %d, solid = %d, true = %d, weights: %d + %f = %f\n",
-           lsz, ssz, (int)hands->hand_sizes[player], sw, lw, sw + lw);
+           lsz, ssz, hands->hand_sizes[player], sw, lw, sw + lw);
 }
 
 void print_hands(Hands *hands){

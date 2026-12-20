@@ -1,15 +1,15 @@
 #ifndef SNAKE_H
 #define SNAKE_H
-#include <stdint.h>
 #include "cst.h"
+#include "domino.h"
 #include "move.h"
 
 typedef struct {
-    int8_t left;
-    int8_t right;
-    int8_t tail_idx;
-    int8_t head_idx;
-    int8_t tiles[DCOUNT * 2][2]; // maintained by top-level play_move/unplay_move for print_snake
+    int left;
+    int right;
+    int tail_idx;
+    int head_idx;
+    Domino tiles[DCOUNT * 2]; // maintained by top-level play_move/unplay_move for print_snake
 } Snake;
 
 static inline void init_snake(Snake *s){
