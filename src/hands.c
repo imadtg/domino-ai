@@ -5,8 +5,8 @@ uint8_t TILE_HI[DCOUNT];
 uint8_t TILE_LO[DCOUNT];
 uint8_t TILE_WEIGHT[DCOUNT];
 uint32_t PIP_MASK[PIPS];
-// Packed (popcount << 8) | pip_weight for each 7-bit tile chunk (max total weight 168 < 256).
-uint16_t PW_LUT[4][128];
+// Pip weight sum for each 7-bit tile chunk (max 63 per chunk).
+uint8_t WEIGHT_LUT[4][128];
 
 KEEPALIVE
 void init_hands_tables(){
@@ -27,11 +27,11 @@ void init_hands_tables(){
         }
     }
     for(int chunk = 0; chunk < 4; chunk++){
-        PW_LUT[chunk][0] = 0;
+        WEIGHT_LUT[chunk][0] = 0;
         for(int m = 1; m < 128; m++){
             int b = __builtin_ctz(m);
-            PW_LUT[chunk][m] = PW_LUT[chunk][m & (m - 1)]
-                             + ((1 << 8) | TILE_WEIGHT[chunk * 7 + b]);
+            WEIGHT_LUT[chunk][m] = WEIGHT_LUT[chunk][m & (m - 1)]
+                                 + TILE_WEIGHT[chunk * 7 + b];
         }
     }
 }
@@ -60,7 +60,7 @@ void absent_piece(int player, Hands *hands, int i, int j){ // piece is not in th
 
 KEEPALIVE
 void emit_collapse(Hands *hands){
-    for(;;){
+    while(1){
         uint32_t multi = hands_multi(hands);
         if(!multi)
             return;
@@ -72,7 +72,7 @@ void emit_collapse(Hands *hands){
             if(!liq)
                 continue;
             uint32_t sol = pm & ~multi;
-            int ssz = sol ? popcnt28(sol) : 0;
+            int ssz = sol ? __builtin_popcount(sol) : 0;
             int need = hands->hand_sizes[p] - ssz;
             if(need == 0){
                 hands->poss[p] = sol;
@@ -82,10 +82,10 @@ void emit_collapse(Hands *hands){
             int lsz;
             if(liq == multi){
                 if(multi_cnt < 0)
-                    multi_cnt = popcnt28(multi);
+                    multi_cnt = __builtin_popcount(multi);
                 lsz = multi_cnt;
             } else {
-                lsz = popcnt28(liq);
+                lsz = __builtin_popcount(liq);
             }
             if(need == lsz){
                 uint32_t keep = ~liq;
@@ -119,10 +119,8 @@ void print_hand(Hands *hands, int player) {
     }
     uint32_t sol = pm & ~multi;
     uint32_t liq = pm & multi;
-    int spw = mask_pw(sol);
-    int lpw = mask_pw(liq);
-    int ssz = spw >> 8, sw = spw & 0xFF;
-    int lsz = lpw >> 8, lw_sum = lpw & 0xFF;
+    int ssz = __builtin_popcount(sol), sw = mask_weight(sol);
+    int lsz = __builtin_popcount(liq), lw_sum = mask_weight(liq);
     float lw = lsz ? (float)(lw_sum * (hands->hand_sizes[player] - ssz)) / (float)lsz : 0.0f;
     printf("\nsizes: liquid = %d, solid = %d, true = %d, weights: %d + %f = %f\n",
            lsz, ssz, hands->hand_sizes[player], sw, lw, sw + lw);

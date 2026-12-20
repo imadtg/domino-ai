@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include "cst.h"
 
-#define ALL_TILES_MASK 0x0FFFFFFFu
+#define ALL_TILES_MASK ((1u << DCOUNT) - 1)
 
 // Canonical bitboard tables for double-6 dominoes (tile id 0..27).
 void init_hands_tables();
@@ -12,23 +12,12 @@ extern uint8_t TILE_HI[DCOUNT];
 extern uint8_t TILE_LO[DCOUNT];
 extern uint8_t TILE_WEIGHT[DCOUNT];
 extern uint32_t PIP_MASK[PIPS];
-extern uint16_t PW_LUT[4][128];
+extern uint8_t WEIGHT_LUT[4][128];
 
 typedef struct {
     uint32_t poss[NP + 1];      // bit id set iff tile id can be in owner's hand
     uint8_t hand_sizes[NP + 1];
 } Hands;
-
-static inline int popcnt28(uint32_t x){
-#if defined(__POPCNT__) || defined(__wasm__) || defined(__aarch64__)
-    return __builtin_popcount(x);
-#else
-    x -= (x >> 1) & 0x55555555u;
-    x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);
-    x = (x + (x >> 4)) & 0x0F0F0F0Fu;
-    return (int)((x * 0x01010101u) >> 24);
-#endif
-}
 
 // Bitmask of tiles with >= 2 possible owners (liquid tiles).
 static inline uint32_t hands_multi(Hands *hands){
@@ -40,12 +29,12 @@ static inline uint32_t hands_multi(Hands *hands){
     return multi;
 }
 
-// Returns packed (popcount << 8) | pip_weight for a 28-bit tile mask.
-static inline int mask_pw(uint32_t m){
-    return PW_LUT[0][m & 0x7Fu]
-         + PW_LUT[1][(m >> 7) & 0x7Fu]
-         + PW_LUT[2][(m >> 14) & 0x7Fu]
-         + PW_LUT[3][m >> 21];
+// Total pip weight of all tiles set in a 28-bit mask.
+static inline int mask_weight(uint32_t m){
+    return WEIGHT_LUT[0][m & 0x7Fu]
+         + WEIGHT_LUT[1][(m >> 7) & 0x7Fu]
+         + WEIGHT_LUT[2][(m >> 14) & 0x7Fu]
+         + WEIGHT_LUT[3][m >> 21];
 }
 
 // Ownership queries
@@ -89,17 +78,12 @@ static inline float weight_with_multi(Hands *hands, int player, uint32_t multi){
     uint32_t p = hands->poss[player];
     uint32_t solid = p & ~multi;
     uint32_t liquid = p & multi;
-    int sw = 0, ssz = 0;
-    if(solid){
-        int spw = mask_pw(solid);
-        sw = spw & 0xFF;
-        ssz = spw >> 8;
-    }
+    int sw = solid ? mask_weight(solid) : 0;
     if(!liquid)
         return (float)sw;
-    int lpw = mask_pw(liquid);
-    int lw = lpw & 0xFF;
-    int lsz = lpw >> 8;
+    int ssz = solid ? __builtin_popcount(solid) : 0;
+    int lw = mask_weight(liquid);
+    int lsz = __builtin_popcount(liquid);
     return (float)(lw * (hands->hand_sizes[player] - ssz)) / (float)lsz + (float)sw;
 }
 

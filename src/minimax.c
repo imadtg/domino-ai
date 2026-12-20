@@ -76,16 +76,16 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
     uint32_t by_sol = by & ~multi;
     uint32_t by_liq = by & multi;
 
-    int play_sol_pw = mask_pw(by_sol & play_mask);
-    float n_playable = (float)(play_sol_pw >> 8);
-    float w_playable = (float)(play_sol_pw & 0xFF);
-    int possible_liquid = popcnt28(by_liq); // dominoes that could be in the boneyard
-    int actual_liquid = g->hands.hand_sizes[BONEYARD] - popcnt28(by_sol); // how many of them are actually in the boneyard
+    uint32_t play_sol = by_sol & play_mask;
+    float n_playable = (float)__builtin_popcount(play_sol);
+    float w_playable = (float)mask_weight(play_sol);
+    int possible_liquid = __builtin_popcount(by_liq); // dominoes that could be in the boneyard
+    int actual_liquid = g->hands.hand_sizes[BONEYARD] - __builtin_popcount(by_sol); // how many of them are actually in the boneyard
     if(possible_liquid > 0 && actual_liquid > 0){
         float prob = (float) actual_liquid / possible_liquid; // probability a particular liquid domino is in the boneyard
-        int play_liq_pw = mask_pw(by_liq & play_mask);
-        n_playable += (float)(play_liq_pw >> 8) * prob;
-        w_playable += (float)(play_liq_pw & 0xFF) * prob;
+        uint32_t play_liq = by_liq & play_mask;
+        n_playable += (float)__builtin_popcount(play_liq) * prob;
+        w_playable += (float)mask_weight(play_liq) * prob;
     }
 
     // negative hypergeometric: (U / (n_playable + 1)) * (unplayable_weight / U) -> U cancels
@@ -271,7 +271,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     int cant_pass = (play_union & ~multi) != 0;
 
     if(!cant_pass){
-        int n_total = (play_union ? popcnt28(play_union) : 0) + ((side_masks[0] & side_masks[1]) != 0);
+        int n_total = (play_union ? __builtin_popcount(play_union) : 0) + ((side_masks[0] & side_masks[1]) != 0);
         process_absence(g, &anchor, &pass_score, &prob, n_total, depth, root_turn, path_prob, eps, nodes, &flags);
     }
     if(get_fallback()){
@@ -310,8 +310,8 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         }
     } else {
         uint32_t turn_sol = pmask & ~multi;
-        int liq_sz = popcnt28(turn_liq);
-        int sol_sz = turn_sol ? popcnt28(turn_sol) : 0;
+        int liq_sz = __builtin_popcount(turn_liq);
+        int sol_sz = turn_sol ? __builtin_popcount(turn_sol) : 0;
         int collapsing_size = anchor.hand_sizes[g->turn] - sol_sz;
         float move_prob = play_prob * (float)collapsing_size / liq_sz;
         uint32_t sym_bit = (left != right) ? TILE_BIT[left][right] : 0u;

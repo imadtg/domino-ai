@@ -161,8 +161,8 @@ float pick_unplayable_domino_probability_from_moves(Game *g, Move play_perf[], i
     uint32_t unplay_mask = snake_is_empty(&g->snake)
         ? 0u
         : ~(PIP_MASK[g->snake.left] | PIP_MASK[g->snake.right]);
-    int n_solid = popcnt28((by & ~multi) & unplay_mask);
-    int n_liquid = popcnt28((by & multi) & unplay_mask);
+    int n_solid = __builtin_popcount((by & ~multi) & unplay_mask);
+    int n_liquid = __builtin_popcount((by & multi) & unplay_mask);
     return pick_unplayable_domino_probability(g, n_solid, n_liquid);
 }
 
@@ -174,9 +174,9 @@ float pick_unplayable_domino_probability(Game *g, int n_solid, int n_liquid){ //
     float liquid_prob = 0.0f;
     uint32_t by = g->hands.poss[BONEYARD];
     uint32_t multi = hands_multi(&g->hands);
-    int by_liq = popcnt28(by & multi);
+    int by_liq = __builtin_popcount(by & multi);
     if(by_liq != 0){
-        int by_sol = popcnt28(by & ~multi);
+        int by_sol = __builtin_popcount(by & ~multi);
         liquid_prob = (float) (n_liquid * (by_size - by_sol)) / (by_liq * by_size);
     }
     return liquid_prob + solid_prob;
@@ -195,8 +195,8 @@ float pass_probability(Game *g, int n){ // n is the number of distinct playable 
         return 1.0f;
     uint32_t p = g->hands.poss[g->turn];
     uint32_t multi = hands_multi(&g->hands);
-    int ssz = popcnt28(p & ~multi);
-    int lsz = popcnt28(p & multi);
+    int ssz = __builtin_popcount(p & ~multi);
+    int lsz = __builtin_popcount(p & multi);
     int k = g->hands.hand_sizes[g->turn] - ssz; // number of unknown dominoes
     int m = lsz - n; // number of unknown dominoes that are not playable
     if(k > m)
