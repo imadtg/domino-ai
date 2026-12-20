@@ -6,6 +6,7 @@
 #include <float.h>
 #include "game.h"
 #include "minimax.h"
+#include "best_first.h"
 
 KEEPALIVE
 int get_number_of_players(){
@@ -142,6 +143,18 @@ void populate_move_by_ai(Game *game, Move *move, Move moves[], int n, int depth,
         }
     }
     *move = best;
+}
+
+KEEPALIVE
+void bf_start_search(Game *game, Move moves[], int n){
+    bf_init(game, moves, n);
+}
+
+KEEPALIVE
+int bf_step_search(int max_expansions, Move *move, float *score, int *nodes, int *pruned, int *hit_horizon){
+    int solved = bf_step(max_expansions);
+    *move = bf_best_move(score, nodes, pruned, hit_horizon);
+    return solved;
 }
 
 KEEPALIVE

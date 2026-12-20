@@ -312,40 +312,105 @@ export async function createEngine(
       const startStateEpoch = stateEpoch;
       const startSearchEpoch = ++searchEpoch;
       m._reset_fallback();
-      let currentDepth = 1;
-      let prune = true;
-      let pruned = false;
-      let hitHorizon = false;
-      do {
-        const searchResult = searchDepth(currentDepth, prune);
-        if (searchResult.status === "aborted") {
-          await onProgress({ status: "interrupted" });
-          return;
+
+      const cantPassPtr = m._alloc_int();
+      const numberOfPlayingMovesPtr = m._alloc_int();
+      const playingMovesArrPtr = m._alloc_max_move_arr();
+      const movePtr = m._alloc_move();
+      const scorePtr = m._alloc_float();
+      const numberOfExploredNodesPtr = m._alloc_int();
+      const prunedPtr = m._alloc_int();
+      const hitHorizonPtr = m._alloc_int();
+      try {
+        m._get_playing_moves(
+          gamePtr,
+          playingMovesArrPtr,
+          numberOfPlayingMovesPtr,
+          cantPassPtr,
+        );
+        const numberOfPlayingMoves = m._deref_int(numberOfPlayingMovesPtr);
+        if (numberOfPlayingMoves <= 0) {
+          throw new Error("domino-ai: no legal playing moves available");
         }
-        pruned = searchResult.pruned;
-        hitHorizon = searchResult.hitHorizon;
-        await onProgress({
-          status: "ongoing",
-          searchResult,
-          depth: currentDepth,
-        });
-        if (
-          stateEpoch !== startStateEpoch ||
-          searchEpoch !== startSearchEpoch
-        ) {
-          await onProgress({ status: "interrupted" });
-          return;
+        const rootTurn = m._get_turn(gamePtr);
+        const RIGHT = m._get_RIGHT();
+        m._bf_start_search(gamePtr, playingMovesArrPtr, numberOfPlayingMoves);
+
+        let step = 1;
+        let stepBudget = 16;
+        for (;;) {
+          if (m._get_fallback()) {
+            m._reset_fallback();
+            await onProgress({ status: "interrupted" });
+            return;
+          }
+          const solved = m._bf_step_search(
+            stepBudget,
+            movePtr,
+            scorePtr,
+            numberOfExploredNodesPtr,
+            prunedPtr,
+            hitHorizonPtr,
+          );
+          if (m._get_fallback()) {
+            m._reset_fallback();
+            await onProgress({ status: "interrupted" });
+            return;
+          }
+          const rawScore = m._deref_float(scorePtr);
+          const score =
+            rawScore === 0 ? 0 : rootTurn === 0 ? -rawScore : rawScore;
+          const searchResult: SuccessfulAiSearchResult = {
+            status: "success",
+            bestMove: {
+              piece: {
+                left: m._get_left_of_move(movePtr),
+                right: m._get_right_of_move(movePtr),
+              },
+              side: m._get_type_of_move(movePtr) === RIGHT ? "right" : "left",
+            },
+            score,
+            numberOfExploredNodes: m._deref_int(numberOfExploredNodesPtr),
+            pruned: m._deref_int(prunedPtr) !== 0,
+            hitHorizon: m._deref_int(hitHorizonPtr) !== 0,
+          };
+          await onProgress({
+            status: "ongoing",
+            searchResult,
+            depth: step,
+          });
+          if (
+            stateEpoch !== startStateEpoch ||
+            searchEpoch !== startSearchEpoch
+          ) {
+            await onProgress({ status: "interrupted" });
+            return;
+          }
+          if (m._get_fallback()) {
+            m._reset_fallback();
+            await onProgress({ status: "interrupted" });
+            return;
+          }
+          if (solved) {
+            break;
+          }
+          step++;
+          if (stepBudget < 65536) {
+            stepBudget *= 2;
+          }
         }
-        if (m._get_fallback()) {
-          m._reset_fallback();
-          await onProgress({ status: "interrupted" });
-          return;
-        }
-        if (pruned && !hitHorizon) {
-          prune = false;
-        }
-        currentDepth++;
-      } while (pruned || hitHorizon);
+      } finally {
+        freeAll(
+          cantPassPtr,
+          numberOfPlayingMovesPtr,
+          playingMovesArrPtr,
+          movePtr,
+          scorePtr,
+          numberOfExploredNodesPtr,
+          prunedPtr,
+          hitHorizonPtr,
+        );
+      }
       await onProgress({ status: "finished" });
     },
 
