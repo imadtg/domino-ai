@@ -1,6 +1,7 @@
 #include "minimax.h"
 #include <stdatomic.h>
 #include <stdint.h>
+#include <string.h>
 
 // Bitmask flags reported internally by process_absence/expectiminimax.
 #define SEARCH_FLAG_HIT_HORIZON (1 << 0) // depth == 0 reached
@@ -8,6 +9,160 @@
 
 // Below this root-score probability, rare pick branches are estimated with pick_loss_evaluation instead of expanded.
 #define PROB_EPS 0.03f
+
+// 2-way associative, 16-byte/entry transposition table (65,536 buckets * 32 B = 2.0 MB, L3-friendly).
+// Both slots of a bucket share half a 64-byte cache line (slot[0]: exact/deep preferred, slot[1]: always-replace).
+#define TT_BITS 16
+#define TT_NUM_BUCKETS (1u << TT_BITS)
+#define TT_MASK (TT_NUM_BUCKETS - 1u)
+#define TT_MIN_D 2
+
+#define TT_FLAG_VALID       (1u << 0)
+#define TT_FLAG_EXACT_TERM  (1u << 1) // unpruned & !hit_horizon -> exact at all depths and path_probs
+#define TT_FLAG_PRUNED      (1u << 2)
+#define TT_FLAG_HIT_HORIZON (1u << 3)
+
+typedef struct {
+    uint64_t k0;
+    uint64_t k1;
+} StateKey;
+
+typedef struct {
+    uint64_t lock;
+    float score;
+    uint16_t pp16;
+    int8_t depth;
+    uint8_t flags;
+} TTEntry;
+
+typedef struct {
+    TTEntry slot[2];
+} TTBucket;
+
+static TTBucket g_tt[TT_NUM_BUCKETS];
+
+static inline StateKey tt_pack_state(const Game *g, int root_turn) {
+    const int (*o)[PIPS] = g->hands.ownership;
+    uint64_t k0 =
+        ((uint64_t)(o[0][0] & 7) <<  0) |
+        ((uint64_t)(o[1][0] & 7) <<  3) | ((uint64_t)(o[1][1] & 7) <<  6) |
+        ((uint64_t)(o[2][0] & 7) <<  9) | ((uint64_t)(o[2][1] & 7) << 12) | ((uint64_t)(o[2][2] & 7) << 15) |
+        ((uint64_t)(o[3][0] & 7) << 18) | ((uint64_t)(o[3][1] & 7) << 21) | ((uint64_t)(o[3][2] & 7) << 24) | ((uint64_t)(o[3][3] & 7) << 27) |
+        ((uint64_t)(o[4][0] & 7) << 30) | ((uint64_t)(o[4][1] & 7) << 33) | ((uint64_t)(o[4][2] & 7) << 36) | ((uint64_t)(o[4][3] & 7) << 39) | ((uint64_t)(o[4][4] & 7) << 42) |
+        ((uint64_t)(o[5][0] & 7) << 45) | ((uint64_t)(o[5][1] & 7) << 48) | ((uint64_t)(o[5][2] & 7) << 51) | ((uint64_t)(o[5][3] & 7) << 54) | ((uint64_t)(o[5][4] & 7) << 57) | ((uint64_t)(o[5][5] & 7) << 60);
+    uint64_t k1 =
+        ((uint64_t)(o[6][0] & 7) <<  0) | ((uint64_t)(o[6][1] & 7) <<  3) | ((uint64_t)(o[6][2] & 7) <<  6) | ((uint64_t)(o[6][3] & 7) <<  9) |
+        ((uint64_t)(o[6][4] & 7) << 12) | ((uint64_t)(o[6][5] & 7) << 15) | ((uint64_t)(o[6][6] & 7) << 18);
+    int empty = (g->snake.head == NULL);
+    int l = empty ? 0 : g->snake.tail->domino.left;
+    int r = empty ? 0 : g->snake.head->domino.right;
+    if (!empty && l > r) { int t = l; l = r; r = t; }
+    uint64_t meta = (uint64_t)(g->hands.hand_sizes[0] & 31)
+        | ((uint64_t)(g->hands.hand_sizes[1] & 31) << 5)
+        | ((uint64_t)(g->hands.hand_sizes[2] & 31) << 10)
+        | ((uint64_t)(l & 7) << 15)
+        | ((uint64_t)(r & 7) << 18)
+        | ((uint64_t)(empty & 1) << 21)
+        | ((uint64_t)(g->turn & 1) << 22)
+        | ((uint64_t)(g->pass_counter & 3) << 23)
+        | ((uint64_t)(root_turn & 1) << 25);
+    k1 |= (meta << 21);
+    return (StateKey){ k0, k1 };
+}
+
+static inline uint64_t tt_mix64(uint64_t x) {
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+static inline uint32_t tt_index(StateKey k) {
+    return (uint32_t)(tt_mix64(k.k0 * 0x9e3779b97f4a7c15ULL ^ (k.k1 * 0xbf58476d1ce4e5b9ULL)) & TT_MASK);
+}
+
+static inline uint64_t tt_lock(StateKey k) {
+    return tt_mix64((k.k0 ^ 0x517cc1b727220a95ULL) * 0x94d049bb133111ebULL ^ (k.k1 * 0x9e3779b97f4a7c15ULL));
+}
+
+static inline uint16_t tt_quantize_pp(float pp) {
+    if (pp <= 0.0f) return 0;
+    if (pp >= 1.0f) return 65535u;
+    return (uint16_t)(pp * 65535.0f);
+}
+
+static inline int tt_probe(uint32_t idx, uint64_t lock, int tt_depth, float eps, uint16_t qpp, float *out_score, int *out_flags) {
+    const TTBucket *b = &g_tt[idx];
+    for (int s = 0; s < 2; s++) {
+        const TTEntry *e = &b->slot[s];
+        uint8_t f = e->flags;
+        if (!(f & TT_FLAG_VALID) || e->lock != lock)
+            continue;
+        if (f & TT_FLAG_EXACT_TERM) {
+            *out_score = e->score;
+            *out_flags = 0;
+            return 1;
+        }
+        if ((int)e->depth == tt_depth) {
+            if (!(f & TT_FLAG_PRUNED)) {
+                *out_score = e->score;
+                *out_flags = (f & TT_FLAG_HIT_HORIZON) ? SEARCH_FLAG_HIT_HORIZON : 0;
+                return 1;
+            }
+            // Pruned entries are sound to reuse when pruning is active and stored path_prob >= current path_prob.
+            if (eps > 0.0f && qpp <= e->pp16) {
+                *out_score = e->score;
+                *out_flags = SEARCH_FLAG_PRUNED | ((f & TT_FLAG_HIT_HORIZON) ? SEARCH_FLAG_HIT_HORIZON : 0);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static inline void tt_store(uint32_t idx, uint64_t lock, int tt_depth, uint16_t qpp, float score, int flags) {
+    uint8_t tf = TT_FLAG_VALID
+        | ((flags == 0) ? TT_FLAG_EXACT_TERM : 0u)
+        | ((flags & SEARCH_FLAG_PRUNED) ? TT_FLAG_PRUNED : 0u)
+        | ((flags & SEARCH_FLAG_HIT_HORIZON) ? TT_FLAG_HIT_HORIZON : 0u);
+    int8_t d8 = (tt_depth > 120) ? 120 : (int8_t)tt_depth;
+    TTBucket *b = &g_tt[idx];
+    for (int s = 0; s < 2; s++) {
+        TTEntry *e = &b->slot[s];
+        if ((e->flags & TT_FLAG_VALID) && e->lock == lock) {
+            if (e->flags & TT_FLAG_EXACT_TERM)
+                return;
+            if ((tf & TT_FLAG_EXACT_TERM) || d8 > e->depth ||
+                (d8 == e->depth && (!(tf & TT_FLAG_PRUNED) || qpp > e->pp16))) {
+                e->score = score;
+                e->pp16 = qpp;
+                e->depth = d8;
+                e->flags = tf;
+            }
+            return;
+        }
+    }
+    TTEntry *s0 = &b->slot[0];
+    if (!(s0->flags & TT_FLAG_VALID) ||
+        ((tf & TT_FLAG_EXACT_TERM) && !(s0->flags & TT_FLAG_EXACT_TERM)) ||
+        (!(s0->flags & TT_FLAG_EXACT_TERM) && d8 >= s0->depth)) {
+        if (s0->flags & TT_FLAG_VALID)
+            b->slot[1] = *s0;
+        s0->lock = lock;
+        s0->score = score;
+        s0->pp16 = qpp;
+        s0->depth = d8;
+        s0->flags = tf;
+    } else {
+        TTEntry *s1 = &b->slot[1];
+        s1->lock = lock;
+        s1->score = score;
+        s1->pp16 = qpp;
+        s1->depth = d8;
+        s1->flags = tf;
+    }
+}
 
 float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags);
 
@@ -20,7 +175,7 @@ volatile uintptr_t get_fallback_ptr(){
 
 KEEPALIVE
 int get_fallback(){
-    return atomic_load_explicit(&FALLBACK, memory_order_seq_cst);
+    return atomic_load_explicit(&FALLBACK, memory_order_relaxed);
 }
 
 void set_fallback(){
@@ -251,6 +406,25 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         *out_flags = SEARCH_FLAG_HIT_HORIZON;
         return heuristic_evaluation(g);
     }
+
+    int use_tt = (depth < 0 || depth >= TT_MIN_D);
+    int tt_depth = (depth < 0) ? 120 : depth;
+    uint32_t idx = 0;
+    uint64_t lock = 0;
+    uint16_t qpp = 0;
+    if(use_tt){
+        StateKey key = tt_pack_state(g, root_turn);
+        idx = tt_index(key);
+        lock = tt_lock(key);
+        qpp = tt_quantize_pp(path_prob);
+        float hit_score;
+        int hit_flags;
+        if(tt_probe(idx, lock, tt_depth, eps, qpp, &hit_score, &hit_flags)){
+            *out_flags = hit_flags;
+            return hit_score;
+        }
+    }
+
     int n, cant_pass, pc = g->pass_counter;
     Move moves[MAX_NUM_PLY_MOVE];
     Hands anchor = g->hands;
@@ -266,6 +440,8 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     }
     if(n == 0){
         *out_flags = flags;
+        if(use_tt)
+            tt_store(idx, lock, tt_depth, qpp, pass_score, flags);
         return pass_score;
     }
     int maximizing = g->turn != 0;
@@ -313,8 +489,11 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         }
         best_score = expected_score_from_sorted(sorted, n, liquid_size, collapsing_size);
     }
+    float res = prob * pass_score + (1.0f - prob) * best_score;
     *out_flags = flags;
-    return prob * pass_score + (1.0f - prob) * best_score;
+    if(use_tt)
+        tt_store(idx, lock, tt_depth, qpp, res, flags);
+    return res;
 }
 
 Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prune, int *nodes, int *pruned, int *hit_horizon){
