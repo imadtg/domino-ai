@@ -70,11 +70,10 @@ float heuristic_evaluation(Game *g){
 }
 
 float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from the boneyard until hitting a playable tile
-    uint32_t play_mask = PIP_MASK[g->snake.left] | PIP_MASK[g->snake.right];
+    uint32_t play_mask = snake_play_mask(&g->snake);
     uint32_t multi = hands_multi(&g->hands);
-    uint32_t by = g->hands.poss[BONEYARD];
-    uint32_t by_sol = by & ~multi;
-    uint32_t by_liq = by & multi;
+    uint32_t by_sol = solid_mask(BONEYARD, &g->hands, multi);
+    uint32_t by_liq = liquid_mask(BONEYARD, &g->hands, multi);
 
     uint32_t play_sol = by_sol & play_mask;
     float n_playable = (float)__builtin_popcount(play_sol);
@@ -220,10 +219,7 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
 
 static inline void search_play_bit(Game *g, uint32_t bit, uint32_t multi, int *end_ptr, int new_end){
     *end_ptr = new_end;
-    uint32_t keep = ~bit;
-    for(int p = 0; p <= NP; p++){
-        g->hands.poss[p] &= keep;
-    }
+    clear_tile_bit(&g->hands, bit);
     g->hands.hand_sizes[g->turn]--;
     if(multi & bit)
         emit_collapse(&g->hands);
@@ -285,7 +281,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
 
     int maximizing = g->turn != 0;
     float play_prob = path_prob * (1.0f - prob);
-    uint32_t turn_liq = pmask & multi;
+    uint32_t turn_liq = liquid_mask(g->turn, &anchor, multi);
     if(turn_liq == 0){
         best_score = maximizing ? -FLT_MAX : FLT_MAX;
         for(int side = 0; side < 2; side++){
@@ -309,7 +305,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
             }
         }
     } else {
-        uint32_t turn_sol = pmask & ~multi;
+        uint32_t turn_sol = solid_mask(g->turn, &anchor, multi);
         int liq_sz = __builtin_popcount(turn_liq);
         int sol_sz = turn_sol ? __builtin_popcount(turn_sol) : 0;
         int collapsing_size = anchor.hand_sizes[g->turn] - sol_sz;

@@ -29,6 +29,29 @@ static inline uint32_t hands_multi(Hands *hands){
     return multi;
 }
 
+static inline uint32_t solid_mask(int player, Hands *hands, uint32_t multi){
+    return hands->poss[player] & ~multi;
+}
+
+static inline uint32_t liquid_mask(int player, Hands *hands, uint32_t multi){
+    return hands->poss[player] & multi;
+}
+
+static inline int solid_size(int player, Hands *hands){
+    return __builtin_popcount(solid_mask(player, hands, hands_multi(hands)));
+}
+
+static inline int liquid_size(int player, Hands *hands){
+    return __builtin_popcount(liquid_mask(player, hands, hands_multi(hands)));
+}
+
+static inline void clear_tile_bit(Hands *hands, uint32_t bit){
+    uint32_t keep = ~bit;
+    for(int p = 0; p <= NP; p++){
+        hands->poss[p] &= keep;
+    }
+}
+
 // Total pip weight of all tiles set in a 28-bit mask.
 static inline int mask_weight(uint32_t m){
     return WEIGHT_LUT[0][m & 0x7Fu]
@@ -75,9 +98,8 @@ void emit_collapse(Hands *hands);
 
 // Weight queries
 static inline float weight_with_multi(Hands *hands, int player, uint32_t multi){
-    uint32_t p = hands->poss[player];
-    uint32_t solid = p & ~multi;
-    uint32_t liquid = p & multi;
+    uint32_t solid = solid_mask(player, hands, multi);
+    uint32_t liquid = liquid_mask(player, hands, multi);
     int sw = solid ? mask_weight(solid) : 0;
     if(!liquid)
         return (float)sw;

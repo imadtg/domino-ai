@@ -42,10 +42,7 @@ void collapse_piece(int player, Hands *hands, int i, int j){ // collapse piece t
     uint32_t multi = hands_multi(hands);
     if(!(multi & bit) || !(hands->poss[player] & bit))
         return;
-    uint32_t keep = ~bit;
-    for(int p = 0; p <= NP; p++){
-        hands->poss[p] &= keep;
-    }
+    clear_tile_bit(hands, bit);
     hands->poss[player] |= bit;
 }
 
@@ -67,11 +64,10 @@ void emit_collapse(Hands *hands){
         int multi_cnt = -1;
         int changed = 0;
         for(int p = 0; p <= NP; p++){
-            uint32_t pm = hands->poss[p];
-            uint32_t liq = pm & multi;
+            uint32_t liq = liquid_mask(p, hands, multi);
             if(!liq)
                 continue;
-            uint32_t sol = pm & ~multi;
+            uint32_t sol = solid_mask(p, hands, multi);
             int ssz = sol ? __builtin_popcount(sol) : 0;
             int need = hands->hand_sizes[p] - ssz;
             if(need == 0){
@@ -117,8 +113,8 @@ void print_hand(Hands *hands, int player) {
             }
         }
     }
-    uint32_t sol = pm & ~multi;
-    uint32_t liq = pm & multi;
+    uint32_t sol = solid_mask(player, hands, multi);
+    uint32_t liq = liquid_mask(player, hands, multi);
     int ssz = __builtin_popcount(sol), sw = mask_weight(sol);
     int lsz = __builtin_popcount(liq), lw_sum = mask_weight(liq);
     float lw = lsz ? (float)(lw_sum * (hands->hand_sizes[player] - ssz)) / (float)lsz : 0.0f;
