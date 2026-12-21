@@ -4,15 +4,18 @@
 #include "cst.h"
 
 #define ALL_TILES_MASK ((1u << DCOUNT) - 1)
+#define WEIGHT_BITS 7
+#define WEIGHT_CHUNKS ((DCOUNT + WEIGHT_BITS - 1) / WEIGHT_BITS)
+#define WEIGHT_LUT_SIZE (1 << WEIGHT_BITS)
+#define WEIGHT_MASK ((1u << WEIGHT_BITS) - 1)
 
-// Canonical bitboard tables for double-6 dominoes (tile id 0..27).
-void init_hands_tables();
+// Canonical bitboard tables (populated at startup).
 extern uint32_t TILE_BIT[PIPS][PIPS];
 extern uint8_t TILE_HI[DCOUNT];
 extern uint8_t TILE_LO[DCOUNT];
 extern uint8_t TILE_WEIGHT[DCOUNT];
 extern uint32_t PIP_MASK[PIPS];
-extern uint8_t WEIGHT_LUT[4][128];
+extern uint8_t WEIGHT_LUT[WEIGHT_CHUNKS][WEIGHT_LUT_SIZE];
 
 typedef struct {
     uint32_t poss[NP + 1];      // bit id set iff tile id can be in owner's hand
@@ -52,12 +55,13 @@ static inline void clear_tile_bit(Hands *hands, uint32_t bit){
     }
 }
 
-// Total pip weight of all tiles set in a 28-bit mask.
+// Total pip weight of all tiles set in a tile mask.
 static inline int mask_weight(uint32_t m){
-    return WEIGHT_LUT[0][m & 0x7Fu]
-         + WEIGHT_LUT[1][(m >> 7) & 0x7Fu]
-         + WEIGHT_LUT[2][(m >> 14) & 0x7Fu]
-         + WEIGHT_LUT[3][m >> 21];
+    int w = 0;
+    for(int c = 0; c < WEIGHT_CHUNKS; c++){
+        w += WEIGHT_LUT[c][(m >> (c * WEIGHT_BITS)) & WEIGHT_MASK];
+    }
+    return w;
 }
 
 // Ownership queries

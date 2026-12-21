@@ -5,10 +5,10 @@ uint8_t TILE_HI[DCOUNT];
 uint8_t TILE_LO[DCOUNT];
 uint8_t TILE_WEIGHT[DCOUNT];
 uint32_t PIP_MASK[PIPS];
-// Pip weight sum for each 7-bit tile chunk (max 63 per chunk).
-uint8_t WEIGHT_LUT[4][128];
+// Pip weight sum for each WEIGHT_BITS-wide tile chunk.
+uint8_t WEIGHT_LUT[WEIGHT_CHUNKS][WEIGHT_LUT_SIZE];
 
-KEEPALIVE
+static __attribute__((constructor))
 void init_hands_tables(){
     int id = 0;
     for(int i = 0; i < PIPS; i++){
@@ -26,12 +26,13 @@ void init_hands_tables(){
             id++;
         }
     }
-    for(int chunk = 0; chunk < 4; chunk++){
+    for(int chunk = 0; chunk < WEIGHT_CHUNKS; chunk++){
         WEIGHT_LUT[chunk][0] = 0;
-        for(int m = 1; m < 128; m++){
+        for(int m = 1; m < WEIGHT_LUT_SIZE; m++){
             int b = __builtin_ctz(m);
+            int tile = chunk * WEIGHT_BITS + b;
             WEIGHT_LUT[chunk][m] = WEIGHT_LUT[chunk][m & (m - 1)]
-                                 + TILE_WEIGHT[chunk * 7 + b];
+                                 + (tile < DCOUNT ? TILE_WEIGHT[tile] : 0);
         }
     }
 }

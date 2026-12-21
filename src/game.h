@@ -12,8 +12,7 @@ typedef struct Game {
     Snake snake;
 } Game;
 
-// Factorial function, to be used in pass_probability function
-void init_fact();
+// Factorials used in pass_probability
 extern double FACTORIAL[DCOUNT + 1];
 
 // Game initialization

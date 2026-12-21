@@ -133,8 +133,6 @@ void start(){
 }
 
 int main(){
-    init_fact();
-    init_hands_tables();
     while(1){
         start();
         getchar();
