@@ -55,6 +55,11 @@ float min(float x, float y){
     return y;
 }
 
+// Scores are from player 1's perspective (positive favors player 1, negative favors player 0).
+int is_maximizing(int player){
+    return player != 0;
+}
+
 float endgame_evaluation(Game *g){
     int weights[NP] = {0};
     for(int i = 0; i < NP; i++) {
@@ -86,7 +91,7 @@ float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from 
 
     // negative hypergeometric: (U / (n_playable + 1)) * (unplayable_weight / U) -> U cancels
     float pick_loss = (weight(&g->hands, BONEYARD) - w_playable) / (n_playable + 1.0f);
-    int sign = (g->turn == 0) ? 1 : -1;
+    int sign = is_maximizing(g->turn) ? -1 : 1;
     return heuristic_evaluation(g) + sign * pick_loss;
 }
 
@@ -187,7 +192,7 @@ typedef struct {
     int is_symmetric;
 } ScoredMove;
 
-static float expected_score_from_sorted(const ScoredMove sorted[], int n, int liquid_size, int collapsing_size){
+float expected_score_from_sorted(const ScoredMove sorted[], int n, int liquid_size, int collapsing_size){
     float scores[MAX_NUM_PLY_MOVE];
     int seen_symmetric = 0;
     int uniq_len = 0;
@@ -214,7 +219,7 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
     return acc;
 }
 
-static void insert_sorted_move(ScoredMove sorted[], int *n, ScoredMove entry, int maximizing){
+void insert_sorted_move(ScoredMove sorted[], int *n, ScoredMove entry, int maximizing){
     int j = (*n)++;
     while(j > 0 && (maximizing ? (entry.score > sorted[j - 1].score) : (entry.score < sorted[j - 1].score))){
         sorted[j] = sorted[j - 1];
@@ -266,7 +271,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         return pass_score;
     }
 
-    int maximizing = g->turn != 0;
+    int maximizing = is_maximizing(g->turn);
     float play_prob = path_prob * (1.0f - prob);
     uint32_t player_liquid = liquid_mask(g->turn, &anchor);
     if(player_liquid == 0){
@@ -384,7 +389,7 @@ Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prun
     float best_score, score;
     int all_flags = 0;
     float search_eps = (depth < 0 || !prune) ? 0.0f : PROB_EPS;
-    if(root_turn){
+    if(is_maximizing(root_turn)){
         best_score = -FLT_MAX;
         for(int i = 0; i < n; i++){
             play_move(g, moves[i]);

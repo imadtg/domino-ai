@@ -2,7 +2,7 @@
 
 double FACTORIAL[DCOUNT + 1];
 
-static __attribute__((constructor))
+__attribute__((constructor))
 void init_fact(){
     FACTORIAL[0] = 1.0;
     for(int i = 1; i <= DCOUNT; i++){

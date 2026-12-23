@@ -8,7 +8,7 @@ uint32_t PIP_MASK[PIPS];
 // Pip weight sum for each WEIGHT_BITS-wide tile chunk.
 uint8_t WEIGHT_TABLE[WEIGHT_CHUNKS][WEIGHT_TABLE_SIZE];
 
-static __attribute__((constructor))
+__attribute__((constructor))
 void init_hands_tables(){
     int tile_id = 0;
     for(int i = 0; i < PIPS; i++){
