@@ -33,7 +33,6 @@ int mask_weight(uint32_t mask);
 
 // Ownership queries
 int possible_possession(int player, Hands *hands, int i, int j);
-int sole_possession(int player, Hands *hands, int i, int j);
 int certain(Hands *hands, int i, int j);
 
 // Hand testing

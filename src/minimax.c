@@ -148,7 +148,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                         Move playable_perfect_picking_moves[MAX_NUM_PLY_MOVE];
                         int nplayperf;
                         get_playable_perfect_picking_moves(g, playable_perfect_picking_moves, &nplayperf);
-                        float unplayable_prob = pick_unplayable_domino_probability_from_moves(g, playable_perfect_picking_moves, nplayperf);
+                        float unplayable_prob = pick_unplayable_domino_probability(g);
                         float pick_playable_score = 0, pick_unplayable_score = 0;
                         if(nplayperf > 0){
                             float child_p = branch_prob * (1.0f - unplayable_prob) / nplayperf;

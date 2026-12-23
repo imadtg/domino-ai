@@ -37,38 +37,8 @@ int playable_move(Snake *s, enum Type type, int left, int right) {
     }
 }
 
-int symmetric_non_double_move(Snake *s, Move move) { // tests whether this move can be played on both sides as is and isn't a double.
-    if(move.play.left == move.play.right)
-        return 0;
-    if(snake_is_empty(s))
-        return 1;
-    switch(move.type) {
-        case LEFT:
-            return s->right == move.play.left;
-        case RIGHT:
-            return s->left == move.play.right;
-        default:
-            return 0;
-    }
-}
-
-int playable_domino(Snake *s, int left, int right) {
-    return snake_is_empty(s) || left == s->right || left == s->left \
-            || right == s->right || right == s->left;
-}
-
 int is_passing(Game *g, int player){ // test whether a player will pass if given the turn for certain
     return (g->hands.possible[player] & snake_play_mask(&g->snake)) == 0;
-}
-
-void print_game(Game *g){
-    printf("-------------------------------------------------------------\n");
-    // print the hands then the snake.
-    print_hands(&g->hands);
-    print_snake(&g->snake);
-    // print whose turn it is and the pass counter. also print possible_move moves for the current player.
-    printf("Turn: %d\n", g->turn);
-    printf("Pass Counter: %d\n", g->pass_counter);
 }
 
 void get_playable_tiles(Game *g, uint32_t *left, uint32_t *right){
@@ -162,18 +132,12 @@ void get_playable_perfect_picking_moves(Game *g, Move moves[], int *n){
     }
 }
 
-float pick_unplayable_domino_probability_from_moves(Game *g, Move play_perf[], int nplayperf){
+float pick_unplayable_domino_probability(Game *g){
     if(!boneyard_is_pickable(&g->hands))
         return 0.0f;
     uint32_t unplayable_mask = ~snake_play_mask(&g->snake);
     int n_solid = __builtin_popcount(solid_mask(BONEYARD, &g->hands) & unplayable_mask);
     int n_liquid = __builtin_popcount(liquid_mask(BONEYARD, &g->hands) & unplayable_mask);
-    return pick_unplayable_domino_probability(g, n_solid, n_liquid);
-}
-
-float pick_unplayable_domino_probability(Game *g, int n_solid, int n_liquid){ // takes how many unplayable dominoes in each group of the boneyard
-    if(!boneyard_is_pickable(&g->hands))
-        return 0.0f;
     int boneyard_size = g->hands.hand_sizes[BONEYARD];
     float solid_prob = (float) n_solid / boneyard_size;
     float liquid_prob = 0.0f;

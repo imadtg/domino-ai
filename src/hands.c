@@ -83,11 +83,6 @@ int possible_possession(int player, Hands *hands, int i, int j){
     return (hands->possible[player] & TILE_BIT[i][j]) != 0;
 }
 
-int sole_possession(int player, Hands *hands, int i, int j){
-    uint32_t bit = TILE_BIT[i][j];
-    return (hands->possible[player] & bit) != 0 && (all_liquid_tiles(hands) & bit) == 0;
-}
-
 int certain(Hands *hands, int i, int j){
     return (all_liquid_tiles(hands) & TILE_BIT[i][j]) == 0;
 }
