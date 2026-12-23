@@ -79,7 +79,6 @@ export async function createEngine(
 ): Promise<DominoEngine> {
   const m = await createModule({ ...options });
 
-  m._init_fact();
   const fallbackAddr = m._get_fallback_ptr();
   let gamePtr = allocGame();
   let stateEpoch = 0;

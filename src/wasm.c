@@ -31,11 +31,6 @@ KEEPALIVE
 void free_game(Game *game){
     if(!game)
         return;
-    for(int i = 0; i < PIPS; i++){
-        for(int j = 0; j < PIPS; j++){
-            free(game->block_set[i][j]);
-        }
-    }
     free(game);
 }
 
