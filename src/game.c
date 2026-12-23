@@ -69,25 +69,27 @@ void print_game(Game *g){
     printf("Pass Counter: %d\n", g->pass_counter);
 }
 
-PlayableTiles get_playable_tiles(Game *g){
+void get_playable_tiles(Game *g, uint32_t *left, uint32_t *right){
     uint32_t hand_mask = g->hands.possible[g->turn];
-    if(snake_is_empty(&g->snake))
-        return (PlayableTiles){ hand_mask, 0 };
-    int left = g->snake.left;
-    int right = g->snake.right;
-    return (PlayableTiles){
-        hand_mask & PIP_MASK[left],
-        (left != right) ? (hand_mask & PIP_MASK[right]) : 0,
-    };
+    if(snake_is_empty(&g->snake)){
+        *left = hand_mask;
+        *right = 0;
+        return;
+    }
+    int left_end = g->snake.left;
+    int right_end = g->snake.right;
+    *left = hand_mask & PIP_MASK[left_end];
+    *right = (left_end != right_end) ? (hand_mask & PIP_MASK[right_end]) : 0;
 }
 
 KEEPALIVE
 void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_pass){
     *n = 0;
-    PlayableTiles playable = get_playable_tiles(g);
+    uint32_t left_tiles, right_tiles;
+    get_playable_tiles(g, &left_tiles, &right_tiles);
     if(snake_is_empty(&g->snake)){
-        *cant_pass = (playable.left != 0);
-        uint32_t remaining = playable.left;
+        *cant_pass = (left_tiles != 0);
+        uint32_t remaining = left_tiles;
         while(remaining){
             int tile_id = __builtin_ctz(remaining);
             remaining &= remaining - 1;
@@ -100,7 +102,7 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
     }
     int left = g->snake.left;
     int right = g->snake.right;
-    uint32_t remaining = playable.left;
+    uint32_t remaining = left_tiles;
     while(remaining){
         int tile_id = __builtin_ctz(remaining);
         remaining &= remaining - 1;
@@ -109,7 +111,7 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
         moves[*n].type = LEFT;
         (*n)++;
     }
-    remaining = playable.right;
+    remaining = right_tiles;
     while(remaining){
         int tile_id = __builtin_ctz(remaining);
         remaining &= remaining - 1;
@@ -119,7 +121,7 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
         (*n)++;
     }
     uint32_t all_liquid = all_liquid_tiles(&g->hands);
-    *cant_pass = ((playable.left | playable.right) & ~all_liquid) != 0;
+    *cant_pass = ((left_tiles | right_tiles) & ~all_liquid) != 0;
 }
 
 void get_perfect_picking_moves(Game *g, Move moves[], int *n){

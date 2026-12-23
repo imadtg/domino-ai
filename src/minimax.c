@@ -234,16 +234,16 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     float pass_score = 0, prob = 0, best_score;
     int flags = 0;
 
-    PlayableTiles playable = get_playable_tiles(g);
+    uint32_t side_masks[2];
+    get_playable_tiles(g, &side_masks[0], &side_masks[1]);
     uint32_t all_liquid = all_liquid_tiles(&anchor);
-    uint32_t side_masks[2] = { playable.left, playable.right };
     int side_ends[2] = { prev_snake.left, prev_snake.right };
     enum Type side_types[2] = { LEFT, RIGHT };
-    uint32_t playable_mask = playable.left | playable.right;
+    uint32_t playable_mask = side_masks[0] | side_masks[1];
     int cant_pass = (playable_mask & ~all_liquid) != 0;
 
     if(!cant_pass){
-        int num_moves = __builtin_popcount(playable_mask) + ((playable.left & playable.right) != 0);
+        int num_moves = __builtin_popcount(playable_mask) + ((side_masks[0] & side_masks[1]) != 0);
         process_absence(g, &anchor, &pass_score, &prob, num_moves, depth, root_turn, path_prob, eps, nodes, &flags);
     }
     if(get_fallback()){

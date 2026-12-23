@@ -26,14 +26,9 @@ int playable_domino(Snake *s, int left, int right);
 
 int is_passing(Game *g, int player);
 
-typedef struct {
-    uint32_t left;
-    uint32_t right;
-} PlayableTiles;
-
 // Functions for printing the game and getting possible moves
 void print_game(Game *g);
-PlayableTiles get_playable_tiles(Game *g);
+void get_playable_tiles(Game *g, uint32_t *left, uint32_t *right);
 void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_pass);
 void get_perfect_picking_moves(Game *g, Move moves[], int *n);
 void get_playable_perfect_picking_moves(Game *g, Move moves[], int *n);
