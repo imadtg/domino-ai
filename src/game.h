@@ -19,9 +19,7 @@ extern double FACTORIAL[DCOUNT + 1];
 void init_game(Game *g);
 
 // Functions for checking if a domino can be played
-static inline uint32_t snake_play_mask(Snake *s){
-    return PIP_MASK[s->left] | PIP_MASK[s->right];
-}
+uint32_t snake_play_mask(Snake *s);
 int playable_move(Snake *s, enum Type type, int left, int right);
 int symmetric_non_double_move(Snake *s, Move move);
 int playable_domino(Snake *s, int left, int right);

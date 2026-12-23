@@ -1,5 +1,16 @@
 #include "snake.h"
 
+void init_snake(Snake *s){
+    s->left = -1;
+    s->right = -1;
+    s->tail_index = DCOUNT;
+    s->head_index = DCOUNT - 1;
+}
+
+int snake_is_empty(Snake *s){
+    return s->left < 0;
+}
+
 void print_snake(Snake *snake) {
     printf("Snake: ");
     for(int i = snake->tail_index; i <= snake->head_index; i++){
