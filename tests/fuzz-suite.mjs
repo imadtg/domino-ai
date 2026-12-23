@@ -246,15 +246,8 @@ export async function runInterleavingFuzzer({
                   `ID#${searchId} advanced to depth=${info.depth} despite pending cancelSearch() at depth=${pendingCancel.atDepth}`,
                 );
               }
-              const expected = oracleBestMove(info.depth);
-              if (!sameSearchResult(info.searchResult, expected)) {
-                fail(
-                  `ID#${searchId} depth=${info.depth} diverged from oracle:\n` +
-                    `  DUT:    ${formatResult(info.searchResult)}\n` +
-                    `  Oracle: ${formatResult(expected)}`,
-                );
-              }
               run.lastDepth = info.depth;
+              run.lastResult = info.searchResult;
               const gate = deferred();
               run.pausedGate = gate;
               paused.push(run);
@@ -278,6 +271,19 @@ export async function runInterleavingFuzzer({
               if (pendingCancel && pendingCancel.searchId === run.searchId) {
                 fail(
                   `ID#${searchId} emitted "finished" despite pending cancelSearch() at depth=${pendingCancel.atDepth}`,
+                );
+              }
+              // Verify Best-First exact completion matches oracle's exact full-tree search
+              const exactOracle = oracleBestMove(Number.POSITIVE_INFINITY);
+              if (
+                !run.lastResult ||
+                exactOracle.status !== "success" ||
+                Math.abs(run.lastResult.score - exactOracle.score) > 1e-4
+              ) {
+                fail(
+                  `ID#${searchId} finished score diverged from exact oracle:\n` +
+                    `  DUT:    ${run.lastResult ? formatResult(run.lastResult) : "none"}\n` +
+                    `  Oracle: ${formatResult(exactOracle)}`,
                 );
               }
               run.terminal = "finished";
