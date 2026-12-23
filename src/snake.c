@@ -2,7 +2,7 @@
 
 void print_snake(Snake *snake) {
     printf("Snake: ");
-    for(int i = snake->tail_idx; i <= snake->head_idx; i++){
+    for(int i = snake->tail_index; i <= snake->head_index; i++){
         printf("[%d|%d]", snake->tiles[i].left, snake->tiles[i].right);
     }
     printf("\n");
@@ -10,8 +10,8 @@ void print_snake(Snake *snake) {
 
 void add_block(Snake *s, enum Type type, int left, int right) {
     if(snake_is_empty(s)){
-        s->tail_idx = DCOUNT;
-        s->head_idx = DCOUNT;
+        s->tail_index = DCOUNT;
+        s->head_index = DCOUNT;
         s->tiles[DCOUNT].left = left;
         s->tiles[DCOUNT].right = right;
         s->left = left;
@@ -20,15 +20,15 @@ void add_block(Snake *s, enum Type type, int left, int right) {
     }
     switch(type) {
     case LEFT:
-        s->tail_idx--;
-        s->tiles[s->tail_idx].left = left;
-        s->tiles[s->tail_idx].right = right;
+        s->tail_index--;
+        s->tiles[s->tail_index].left = left;
+        s->tiles[s->tail_index].right = right;
         s->left = left;
         break;
     case RIGHT:
-        s->head_idx++;
-        s->tiles[s->head_idx].left = left;
-        s->tiles[s->head_idx].right = right;
+        s->head_index++;
+        s->tiles[s->head_index].left = left;
+        s->tiles[s->head_index].right = right;
         s->right = right;
         break;
     default:
@@ -37,18 +37,18 @@ void add_block(Snake *s, enum Type type, int left, int right) {
 }
 
 void remove_block(Snake *s, enum Type type) {
-    if(s->tail_idx == s->head_idx){
+    if(s->tail_index == s->head_index){
         init_snake(s);
         return;
     }
     switch(type) {
     case LEFT:
-        s->tail_idx++;
-        s->left = s->tiles[s->tail_idx].left;
+        s->tail_index++;
+        s->left = s->tiles[s->tail_index].left;
         break;
     case RIGHT:
-        s->head_idx--;
-        s->right = s->tiles[s->head_idx].right;
+        s->head_index--;
+        s->right = s->tiles[s->head_index].right;
         break;
     default:
         break;

@@ -6,81 +6,81 @@
 #define ALL_TILES_MASK ((1u << DCOUNT) - 1)
 #define WEIGHT_BITS 7
 #define WEIGHT_CHUNKS ((DCOUNT + WEIGHT_BITS - 1) / WEIGHT_BITS)
-#define WEIGHT_LUT_SIZE (1 << WEIGHT_BITS)
+#define WEIGHT_TABLE_SIZE (1 << WEIGHT_BITS)
 #define WEIGHT_MASK ((1u << WEIGHT_BITS) - 1)
 
 // Canonical bitboard tables (populated at startup).
 extern uint32_t TILE_BIT[PIPS][PIPS];
-extern uint8_t TILE_HI[DCOUNT];
-extern uint8_t TILE_LO[DCOUNT];
+extern uint8_t TILE_HIGH[DCOUNT];
+extern uint8_t TILE_LOW[DCOUNT];
 extern uint8_t TILE_WEIGHT[DCOUNT];
 extern uint32_t PIP_MASK[PIPS];
-extern uint8_t WEIGHT_LUT[WEIGHT_CHUNKS][WEIGHT_LUT_SIZE];
+extern uint8_t WEIGHT_TABLE[WEIGHT_CHUNKS][WEIGHT_TABLE_SIZE];
 
 typedef struct {
-    uint32_t poss[NP + 1];      // bit id set iff tile id can be in owner's hand
+    uint32_t possible[NP + 1];  // bit tile_id set iff tile can be in owner's hand
     uint8_t hand_sizes[NP + 1];
 } Hands;
 
 // Bitmask of tiles with >= 2 possible owners (liquid tiles).
-static inline uint32_t hands_multi(Hands *hands){
-    uint32_t seen = 0, multi = 0;
-    for(int p = 0; p <= NP; p++){
-        multi |= seen & hands->poss[p];
-        seen |= hands->poss[p];
+static inline uint32_t all_liquid_tiles(Hands *hands){
+    uint32_t seen = 0, liquid = 0;
+    for(int player = 0; player <= NP; player++){
+        liquid |= seen & hands->possible[player];
+        seen |= hands->possible[player];
     }
-    return multi;
+    return liquid;
 }
 
-static inline uint32_t solid_mask(int player, Hands *hands, uint32_t multi){
-    return hands->poss[player] & ~multi;
+static inline uint32_t solid_mask(int player, Hands *hands, uint32_t all_liquid){
+    return hands->possible[player] & ~all_liquid;
 }
 
-static inline uint32_t liquid_mask(int player, Hands *hands, uint32_t multi){
-    return hands->poss[player] & multi;
+static inline uint32_t liquid_mask(int player, Hands *hands, uint32_t all_liquid){
+    return hands->possible[player] & all_liquid;
 }
 
 static inline int solid_size(int player, Hands *hands){
-    return __builtin_popcount(solid_mask(player, hands, hands_multi(hands)));
+    return __builtin_popcount(solid_mask(player, hands, all_liquid_tiles(hands)));
 }
 
 static inline int liquid_size(int player, Hands *hands){
-    return __builtin_popcount(liquid_mask(player, hands, hands_multi(hands)));
+    return __builtin_popcount(liquid_mask(player, hands, all_liquid_tiles(hands)));
 }
 
 static inline void clear_tile_bit(Hands *hands, uint32_t bit){
     uint32_t keep = ~bit;
-    for(int p = 0; p <= NP; p++){
-        hands->poss[p] &= keep;
+    for(int player = 0; player <= NP; player++){
+        hands->possible[player] &= keep;
     }
 }
 
 // Total pip weight of all tiles set in a tile mask.
-static inline int mask_weight(uint32_t m){
-    int w = 0;
-    for(int c = 0; c < WEIGHT_CHUNKS; c++){
-        w += WEIGHT_LUT[c][(m >> (c * WEIGHT_BITS)) & WEIGHT_MASK];
+static inline int mask_weight(uint32_t mask){
+    int total_weight = 0;
+    for(int chunk = 0; chunk < WEIGHT_CHUNKS; chunk++){
+        total_weight += WEIGHT_TABLE[chunk][(mask >> (chunk * WEIGHT_BITS)) & WEIGHT_MASK];
     }
-    return w;
+    return total_weight;
 }
 
 // Ownership queries
 static inline int possible_possession(int player, Hands *hands, int i, int j){
-    return (hands->poss[player] & TILE_BIT[i][j]) != 0;
+    return (hands->possible[player] & TILE_BIT[i][j]) != 0;
 }
 
 static inline int sole_possession(int player, Hands *hands, int i, int j){
     uint32_t bit = TILE_BIT[i][j];
-    return (hands->poss[player] & bit) != 0 && (hands_multi(hands) & bit) == 0;
+    return (hands->possible[player] & bit) != 0 && (all_liquid_tiles(hands) & bit) == 0;
 }
 
 static inline int certain(Hands *hands, int i, int j){
-    return (hands_multi(hands) & TILE_BIT[i][j]) == 0;
+    return (all_liquid_tiles(hands) & TILE_BIT[i][j]) == 0;
 }
 
 // Hand testing
 static inline int hand_is_solid(int player, Hands *hands){
-    return (hands->poss[player] & hands_multi(hands)) == 0;
+    return (hands->possible[player] & all_liquid_tiles(hands)) == 0;
 }
 
 static inline int hand_is_empty(int player, Hands *hands){
@@ -101,20 +101,21 @@ void absent_piece(int player, Hands *hands, int i, int j);
 void emit_collapse(Hands *hands);
 
 // Weight queries
-static inline float weight_with_multi(Hands *hands, int player, uint32_t multi){
-    uint32_t solid = solid_mask(player, hands, multi);
-    uint32_t liquid = liquid_mask(player, hands, multi);
-    int sw = solid ? mask_weight(solid) : 0;
+static inline float weight_with_liquid(Hands *hands, int player, uint32_t all_liquid){
+    uint32_t solid = solid_mask(player, hands, all_liquid);
+    uint32_t liquid = liquid_mask(player, hands, all_liquid);
+    int solid_weight = solid ? mask_weight(solid) : 0;
     if(!liquid)
-        return (float)sw;
-    int ssz = solid ? __builtin_popcount(solid) : 0;
-    int lw = mask_weight(liquid);
-    int lsz = __builtin_popcount(liquid);
-    return (float)(lw * (hands->hand_sizes[player] - ssz)) / (float)lsz + (float)sw;
+        return (float)solid_weight;
+    int solid_count = solid ? __builtin_popcount(solid) : 0;
+    int liquid_weight = mask_weight(liquid);
+    int liquid_count = __builtin_popcount(liquid);
+    return (float)(liquid_weight * (hands->hand_sizes[player] - solid_count)) / (float)liquid_count
+         + (float)solid_weight;
 }
 
 static inline float weight(Hands *hands, int player){
-    return weight_with_multi(hands, player, hands_multi(hands));
+    return weight_with_liquid(hands, player, all_liquid_tiles(hands));
 }
 
 // Hand print

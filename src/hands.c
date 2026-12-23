@@ -1,38 +1,38 @@
 #include "hands.h"
 
 uint32_t TILE_BIT[PIPS][PIPS];
-uint8_t TILE_HI[DCOUNT];
-uint8_t TILE_LO[DCOUNT];
+uint8_t TILE_HIGH[DCOUNT];
+uint8_t TILE_LOW[DCOUNT];
 uint8_t TILE_WEIGHT[DCOUNT];
 uint32_t PIP_MASK[PIPS];
 // Pip weight sum for each WEIGHT_BITS-wide tile chunk.
-uint8_t WEIGHT_LUT[WEIGHT_CHUNKS][WEIGHT_LUT_SIZE];
+uint8_t WEIGHT_TABLE[WEIGHT_CHUNKS][WEIGHT_TABLE_SIZE];
 
 static __attribute__((constructor))
 void init_hands_tables(){
-    int id = 0;
+    int tile_id = 0;
     for(int i = 0; i < PIPS; i++){
         PIP_MASK[i] = 0;
     }
     for(int i = 0; i < PIPS; i++){
         for(int j = 0; j <= i; j++){
-            uint32_t bit = 1u << id;
+            uint32_t bit = 1u << tile_id;
             TILE_BIT[i][j] = TILE_BIT[j][i] = bit;
-            TILE_HI[id] = i;
-            TILE_LO[id] = j;
-            TILE_WEIGHT[id] = i + j;
+            TILE_HIGH[tile_id] = i;
+            TILE_LOW[tile_id] = j;
+            TILE_WEIGHT[tile_id] = i + j;
             PIP_MASK[i] |= bit;
             PIP_MASK[j] |= bit;
-            id++;
+            tile_id++;
         }
     }
     for(int chunk = 0; chunk < WEIGHT_CHUNKS; chunk++){
-        WEIGHT_LUT[chunk][0] = 0;
-        for(int m = 1; m < WEIGHT_LUT_SIZE; m++){
-            int b = __builtin_ctz(m);
-            int tile = chunk * WEIGHT_BITS + b;
-            WEIGHT_LUT[chunk][m] = WEIGHT_LUT[chunk][m & (m - 1)]
-                                 + (tile < DCOUNT ? TILE_WEIGHT[tile] : 0);
+        WEIGHT_TABLE[chunk][0] = 0;
+        for(int mask = 1; mask < WEIGHT_TABLE_SIZE; mask++){
+            int bit_index = __builtin_ctz(mask);
+            int tile = chunk * WEIGHT_BITS + bit_index;
+            WEIGHT_TABLE[chunk][mask] = WEIGHT_TABLE[chunk][mask & (mask - 1)]
+                                      + (tile < DCOUNT ? TILE_WEIGHT[tile] : 0);
         }
     }
 }
@@ -40,55 +40,55 @@ void init_hands_tables(){
 KEEPALIVE
 void collapse_piece(int player, Hands *hands, int i, int j){ // collapse piece to the player
     uint32_t bit = TILE_BIT[i][j];
-    uint32_t multi = hands_multi(hands);
-    if(!(multi & bit) || !(hands->poss[player] & bit))
+    uint32_t all_liquid = all_liquid_tiles(hands);
+    if(!(all_liquid & bit) || !(hands->possible[player] & bit))
         return;
     clear_tile_bit(hands, bit);
-    hands->poss[player] |= bit;
+    hands->possible[player] |= bit;
 }
 
 KEEPALIVE
 void absent_piece(int player, Hands *hands, int i, int j){ // piece is not in the player's hand
     uint32_t bit = TILE_BIT[i][j];
-    uint32_t multi = hands_multi(hands);
-    if(!(hands->poss[player] & bit) || !(multi & bit))
+    uint32_t all_liquid = all_liquid_tiles(hands);
+    if(!(hands->possible[player] & bit) || !(all_liquid & bit))
         return;
-    hands->poss[player] &= ~bit;
+    hands->possible[player] &= ~bit;
 }
 
 KEEPALIVE
 void emit_collapse(Hands *hands){
     while(1){
-        uint32_t multi = hands_multi(hands);
-        if(!multi)
+        uint32_t all_liquid = all_liquid_tiles(hands);
+        if(!all_liquid)
             return;
-        int multi_cnt = -1;
+        int all_liquid_count = -1;
         int changed = 0;
-        for(int p = 0; p <= NP; p++){
-            uint32_t liq = liquid_mask(p, hands, multi);
-            if(!liq)
+        for(int player = 0; player <= NP; player++){
+            uint32_t liquid = liquid_mask(player, hands, all_liquid);
+            if(!liquid)
                 continue;
-            uint32_t sol = solid_mask(p, hands, multi);
-            int ssz = sol ? __builtin_popcount(sol) : 0;
-            int need = hands->hand_sizes[p] - ssz;
-            if(need == 0){
-                hands->poss[p] = sol;
+            uint32_t solid = solid_mask(player, hands, all_liquid);
+            int solid_count = solid ? __builtin_popcount(solid) : 0;
+            int needed = hands->hand_sizes[player] - solid_count;
+            if(needed == 0){
+                hands->possible[player] = solid;
                 changed = 1;
                 break;
             }
-            int lsz;
-            if(liq == multi){
-                if(multi_cnt < 0)
-                    multi_cnt = __builtin_popcount(multi);
-                lsz = multi_cnt;
+            int liquid_count;
+            if(liquid == all_liquid){
+                if(all_liquid_count < 0)
+                    all_liquid_count = __builtin_popcount(all_liquid);
+                liquid_count = all_liquid_count;
             } else {
-                lsz = __builtin_popcount(liq);
+                liquid_count = __builtin_popcount(liquid);
             }
-            if(need == lsz){
-                uint32_t keep = ~liq;
-                for(int q = 0; q <= NP; q++){
-                    if(q != p)
-                        hands->poss[q] &= keep;
+            if(needed == liquid_count){
+                uint32_t keep = ~liquid;
+                for(int other = 0; other <= NP; other++){
+                    if(other != player)
+                        hands->possible[other] &= keep;
                 }
                 changed = 1;
                 break;
@@ -102,25 +102,27 @@ void emit_collapse(Hands *hands){
 void print_hand(Hands *hands, int player) {
     if (player == BONEYARD) printf("Boneyard:");
     else printf("Player %d:", player);
-    uint32_t multi = hands_multi(hands);
-    uint32_t pm = hands->poss[player];
+    uint32_t all_liquid = all_liquid_tiles(hands);
+    uint32_t possible = hands->possible[player];
     for (int i = 0; i < PIPS; i++) {
         for (int j = 0; j <= i; j++) {
             uint32_t bit = TILE_BIT[i][j];
-            if (pm & bit) {
+            if (possible & bit) {
                 printf(" [%d|%d]", i, j);
-                if (!(multi & bit))
+                if (!(all_liquid & bit))
                     printf("*");
             }
         }
     }
-    uint32_t sol = solid_mask(player, hands, multi);
-    uint32_t liq = liquid_mask(player, hands, multi);
-    int ssz = __builtin_popcount(sol), sw = mask_weight(sol);
-    int lsz = __builtin_popcount(liq), lw_sum = mask_weight(liq);
-    float lw = lsz ? (float)(lw_sum * (hands->hand_sizes[player] - ssz)) / (float)lsz : 0.0f;
+    uint32_t solid = solid_mask(player, hands, all_liquid);
+    uint32_t liquid = liquid_mask(player, hands, all_liquid);
+    int solid_count = __builtin_popcount(solid), solid_weight = mask_weight(solid);
+    int liquid_count = __builtin_popcount(liquid), liquid_weight_sum = mask_weight(liquid);
+    float liquid_weight = liquid_count
+        ? (float)(liquid_weight_sum * (hands->hand_sizes[player] - solid_count)) / (float)liquid_count
+        : 0.0f;
     printf("\nsizes: liquid = %d, solid = %d, true = %d, weights: %d + %f = %f\n",
-           lsz, ssz, hands->hand_sizes[player], sw, lw, sw + lw);
+           liquid_count, solid_count, hands->hand_sizes[player], solid_weight, liquid_weight, solid_weight + liquid_weight);
 }
 
 void print_hands(Hands *hands){
@@ -131,22 +133,22 @@ void print_hands(Hands *hands){
 
 void get_hand_sizes(Hands *hands) {
     // TODO: allow silent games
-    int sz;
+    int size;
     for(int i = 0; i < NP; i++){
         printf("Player %d: ", i);
-        scanf("%d", &sz);
-        hands->hand_sizes[i] = (uint8_t)sz;
+        scanf("%d", &size);
+        hands->hand_sizes[i] = (uint8_t)size;
     }
     printf("Boneyard: ");
-    scanf("%d", &sz);
-    hands->hand_sizes[BONEYARD] = (uint8_t)sz;
+    scanf("%d", &size);
+    hands->hand_sizes[BONEYARD] = (uint8_t)size;
 }
 
 // initialize a hands struct
 void init_hands(Hands *hands){
-    for(int p = 0; p <= NP; p++){
-        hands->poss[p] = ALL_TILES_MASK;
-        hands->hand_sizes[p] = 0;
+    for(int player = 0; player <= NP; player++){
+        hands->possible[player] = ALL_TILES_MASK;
+        hands->hand_sizes[player] = 0;
     }
 }
 

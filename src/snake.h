@@ -7,16 +7,16 @@
 typedef struct {
     int left;
     int right;
-    int tail_idx;
-    int head_idx;
+    int tail_index;
+    int head_index;
     Domino tiles[DCOUNT * 2]; // maintained by top-level play_move/unplay_move for print_snake
 } Snake;
 
 static inline void init_snake(Snake *s){
     s->left = -1;
     s->right = -1;
-    s->tail_idx = DCOUNT;
-    s->head_idx = DCOUNT - 1;
+    s->tail_index = DCOUNT;
+    s->head_index = DCOUNT - 1;
 }
 
 static inline int snake_is_empty(Snake *s){

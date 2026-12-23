@@ -52,7 +52,7 @@ int playable_domino(Snake *s, int left, int right) {
 }
 
 int is_passing(Game *g, int player){ // test whether a player will pass if given the turn for certain
-    return (g->hands.poss[player] & snake_play_mask(&g->snake)) == 0;
+    return (g->hands.possible[player] & snake_play_mask(&g->snake)) == 0;
 }
 
 void print_game(Game *g){
@@ -68,15 +68,15 @@ void print_game(Game *g){
 KEEPALIVE
 void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_pass){
     *n = 0;
-    uint32_t pmask = g->hands.poss[g->turn];
+    uint32_t hand_mask = g->hands.possible[g->turn];
     if(snake_is_empty(&g->snake)){
-        *cant_pass = (pmask != 0);
-        uint32_t m = pmask;
-        while(m){
-            int id = __builtin_ctz(m);
-            m &= m - 1;
-            moves[*n].play.left = TILE_HI[id];
-            moves[*n].play.right = TILE_LO[id];
+        *cant_pass = (hand_mask != 0);
+        uint32_t remaining = hand_mask;
+        while(remaining){
+            int tile_id = __builtin_ctz(remaining);
+            remaining &= remaining - 1;
+            moves[*n].play.left = TILE_HIGH[tile_id];
+            moves[*n].play.right = TILE_LOW[tile_id];
             moves[*n].type = LEFT;
             (*n)++;
         }
@@ -84,44 +84,44 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
     }
     int left = g->snake.left;
     int right = g->snake.right;
-    uint32_t multi = hands_multi(&g->hands);
-    uint32_t lm = pmask & PIP_MASK[left];
-    uint32_t solid_play = lm & ~multi;
-    uint32_t m = lm;
-    while(m){
-        int id = __builtin_ctz(m);
-        m &= m - 1;
-        moves[*n].play.left = TILE_WEIGHT[id] - left;
+    uint32_t all_liquid = all_liquid_tiles(&g->hands);
+    uint32_t left_mask = hand_mask & PIP_MASK[left];
+    uint32_t solid_playable = left_mask & ~all_liquid;
+    uint32_t remaining = left_mask;
+    while(remaining){
+        int tile_id = __builtin_ctz(remaining);
+        remaining &= remaining - 1;
+        moves[*n].play.left = TILE_WEIGHT[tile_id] - left;
         moves[*n].play.right = left;
         moves[*n].type = LEFT;
         (*n)++;
     }
     if(left != right){
-        uint32_t rm = pmask & PIP_MASK[right];
-        solid_play |= (rm & ~multi);
-        m = rm;
-        while(m){
-            int id = __builtin_ctz(m);
-            m &= m - 1;
+        uint32_t right_mask = hand_mask & PIP_MASK[right];
+        solid_playable |= (right_mask & ~all_liquid);
+        remaining = right_mask;
+        while(remaining){
+            int tile_id = __builtin_ctz(remaining);
+            remaining &= remaining - 1;
             moves[*n].play.left = right;
-            moves[*n].play.right = TILE_WEIGHT[id] - right;
+            moves[*n].play.right = TILE_WEIGHT[tile_id] - right;
             moves[*n].type = RIGHT;
             (*n)++;
         }
     }
-    *cant_pass = (solid_play != 0);
+    *cant_pass = (solid_playable != 0);
 }
 
 void get_perfect_picking_moves(Game *g, Move moves[], int *n){
     *n = 0;
     if(g->hands.hand_sizes[BONEYARD] == 0)
         return;
-    uint32_t m = g->hands.poss[BONEYARD];
-    while(m){
-        int id = __builtin_ctz(m);
-        m &= m - 1;
-        moves[*n].perfect_pick.left = TILE_HI[id];
-        moves[*n].perfect_pick.right = TILE_LO[id];
+    uint32_t remaining = g->hands.possible[BONEYARD];
+    while(remaining){
+        int tile_id = __builtin_ctz(remaining);
+        remaining &= remaining - 1;
+        moves[*n].perfect_pick.left = TILE_HIGH[tile_id];
+        moves[*n].perfect_pick.right = TILE_LOW[tile_id];
         moves[*n].type = PERFECT_PICK;
         (*n)++;
     }
@@ -137,14 +137,14 @@ void get_playable_perfect_picking_moves(Game *g, Move moves[], int *n){
     *n = 0;
     if(g->hands.hand_sizes[BONEYARD] == 0)
         return;
-    uint32_t m = g->hands.poss[BONEYARD];
+    uint32_t remaining = g->hands.possible[BONEYARD];
     if(!snake_is_empty(&g->snake))
-        m &= snake_play_mask(&g->snake);
-    while(m){
-        int id = __builtin_ctz(m);
-        m &= m - 1;
-        moves[*n].perfect_pick.left = TILE_HI[id];
-        moves[*n].perfect_pick.right = TILE_LO[id];
+        remaining &= snake_play_mask(&g->snake);
+    while(remaining){
+        int tile_id = __builtin_ctz(remaining);
+        remaining &= remaining - 1;
+        moves[*n].perfect_pick.left = TILE_HIGH[tile_id];
+        moves[*n].perfect_pick.right = TILE_LOW[tile_id];
         moves[*n].type = PERFECT_PICK;
         (*n)++;
     }
@@ -155,23 +155,23 @@ float pick_unplayable_domino_probability_from_moves(Game *g, Move play_perf[], i
     (void)nplayperf;
     if(!boneyard_is_pickable(&g->hands))
         return 0.0f;
-    uint32_t multi = hands_multi(&g->hands);
-    uint32_t unplay_mask = snake_is_empty(&g->snake) ? 0u : ~snake_play_mask(&g->snake);
-    int n_solid = __builtin_popcount(solid_mask(BONEYARD, &g->hands, multi) & unplay_mask);
-    int n_liquid = __builtin_popcount(liquid_mask(BONEYARD, &g->hands, multi) & unplay_mask);
+    uint32_t all_liquid = all_liquid_tiles(&g->hands);
+    uint32_t unplayable_mask = snake_is_empty(&g->snake) ? 0u : ~snake_play_mask(&g->snake);
+    int n_solid = __builtin_popcount(solid_mask(BONEYARD, &g->hands, all_liquid) & unplayable_mask);
+    int n_liquid = __builtin_popcount(liquid_mask(BONEYARD, &g->hands, all_liquid) & unplayable_mask);
     return pick_unplayable_domino_probability(g, n_solid, n_liquid);
 }
 
 float pick_unplayable_domino_probability(Game *g, int n_solid, int n_liquid){ // takes how many unplayable dominoes in each group of the boneyard
     if(!boneyard_is_pickable(&g->hands))
         return 0.0f;
-    int by_size = g->hands.hand_sizes[BONEYARD];
-    float solid_prob = (float) n_solid / by_size;
+    int boneyard_size = g->hands.hand_sizes[BONEYARD];
+    float solid_prob = (float) n_solid / boneyard_size;
     float liquid_prob = 0.0f;
-    int by_liq = liquid_size(BONEYARD, &g->hands);
-    if(by_liq != 0){
-        int by_sol = solid_size(BONEYARD, &g->hands);
-        liquid_prob = (float) (n_liquid * (by_size - by_sol)) / (by_liq * by_size);
+    int boneyard_liquid = liquid_size(BONEYARD, &g->hands);
+    if(boneyard_liquid != 0){
+        int boneyard_solid = solid_size(BONEYARD, &g->hands);
+        liquid_prob = (float) (n_liquid * (boneyard_size - boneyard_solid)) / (boneyard_liquid * boneyard_size);
     }
     return liquid_prob + solid_prob;
 }
@@ -198,10 +198,10 @@ float pass_probability(Game *g, int n){ // n is the number of distinct playable 
 void play_move(Game *g, Move move){
     add_block(&g->snake, move.type, move.play.left, move.play.right);
     uint32_t bit = TILE_BIT[move.play.left][move.play.right];
-    uint32_t multi = hands_multi(&g->hands);
+    uint32_t all_liquid = all_liquid_tiles(&g->hands);
     clear_tile_bit(&g->hands, bit);
     g->hands.hand_sizes[g->turn]--;
-    if(multi & bit)
+    if(all_liquid & bit)
         emit_collapse(&g->hands);
     g->turn = (g->turn + 1) % NP;
     g->pass_counter = 0;
@@ -216,7 +216,7 @@ void unplay_move(Game *g, Move move, Hands *prev, int prev_pc){
 
 // this is a bad name
 void absent(Game *g){ // this makes all playable dominoes not in this hand, used in passes and imperfect picks
-    g->hands.poss[g->turn] &= ~(snake_play_mask(&g->snake) & hands_multi(&g->hands));
+    g->hands.possible[g->turn] &= ~(snake_play_mask(&g->snake) & all_liquid_tiles(&g->hands));
 }
 
 void absence_event(Game *g){
@@ -247,7 +247,7 @@ void perfect_pick(Game *g, Move move){
         absent(g);
     uint32_t bit = TILE_BIT[move.perfect_pick.left][move.perfect_pick.right];
     clear_tile_bit(&g->hands, bit);
-    g->hands.poss[g->turn] |= bit;
+    g->hands.possible[g->turn] |= bit;
 
     g->hands.hand_sizes[g->turn]++;
     g->hands.hand_sizes[BONEYARD]--;
@@ -260,7 +260,7 @@ void undo_perfect_pick(Game *g, Hands *prev){
 
 void imperfect_pick(Game *g, Move move){
     absent(g);
-    g->hands.poss[g->turn] |= g->hands.poss[BONEYARD] & ~snake_play_mask(&g->snake);
+    g->hands.possible[g->turn] |= g->hands.possible[BONEYARD] & ~snake_play_mask(&g->snake);
     g->hands.hand_sizes[g->turn] += move.imperfect_pick.count;
     g->hands.hand_sizes[BONEYARD] -= move.imperfect_pick.count;
     emit_collapse(&g->hands);

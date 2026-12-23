@@ -56,41 +56,41 @@ float min(float x, float y){
 }
 
 float endgame_evaluation(Game *g){
-    uint32_t multi = hands_multi(&g->hands);
+    uint32_t all_liquid = all_liquid_tiles(&g->hands);
     int weights[NP] = {0};
     for(int i = 0; i < NP; i++) {
-        weights[i] = weight_with_multi(&g->hands, i, multi);
+        weights[i] = weight_with_liquid(&g->hands, i, all_liquid);
     }
     return weights[0] * (weights[0] > weights[1]) - weights[1] * (weights[1] > weights[0]);
 }
 
 float heuristic_evaluation(Game *g){
-    uint32_t multi = hands_multi(&g->hands);
-    return weight_with_multi(&g->hands, 0, multi) - weight_with_multi(&g->hands, 1, multi);
+    uint32_t all_liquid = all_liquid_tiles(&g->hands);
+    return weight_with_liquid(&g->hands, 0, all_liquid) - weight_with_liquid(&g->hands, 1, all_liquid);
 }
 
 float pick_loss_evaluation(Game *g){ // estimated eval after g->turn picks from the boneyard until hitting a playable tile
     uint32_t play_mask = snake_play_mask(&g->snake);
-    uint32_t multi = hands_multi(&g->hands);
-    uint32_t by_sol = solid_mask(BONEYARD, &g->hands, multi);
-    uint32_t by_liq = liquid_mask(BONEYARD, &g->hands, multi);
+    uint32_t all_liquid = all_liquid_tiles(&g->hands);
+    uint32_t boneyard_solid = solid_mask(BONEYARD, &g->hands, all_liquid);
+    uint32_t boneyard_liquid = liquid_mask(BONEYARD, &g->hands, all_liquid);
 
-    uint32_t play_sol = by_sol & play_mask;
-    float n_playable = (float)__builtin_popcount(play_sol);
-    float w_playable = (float)mask_weight(play_sol);
-    int possible_liquid = __builtin_popcount(by_liq); // dominoes that could be in the boneyard
-    int actual_liquid = g->hands.hand_sizes[BONEYARD] - __builtin_popcount(by_sol); // how many of them are actually in the boneyard
+    uint32_t playable_solid = boneyard_solid & play_mask;
+    float n_playable = (float)__builtin_popcount(playable_solid);
+    float w_playable = (float)mask_weight(playable_solid);
+    int possible_liquid = __builtin_popcount(boneyard_liquid); // dominoes that could be in the boneyard
+    int actual_liquid = g->hands.hand_sizes[BONEYARD] - __builtin_popcount(boneyard_solid); // how many of them are actually in the boneyard
     if(possible_liquid > 0 && actual_liquid > 0){
         float prob = (float) actual_liquid / possible_liquid; // probability a particular liquid domino is in the boneyard
-        uint32_t play_liq = by_liq & play_mask;
-        n_playable += (float)__builtin_popcount(play_liq) * prob;
-        w_playable += (float)mask_weight(play_liq) * prob;
+        uint32_t playable_liquid = boneyard_liquid & play_mask;
+        n_playable += (float)__builtin_popcount(playable_liquid) * prob;
+        w_playable += (float)mask_weight(playable_liquid) * prob;
     }
 
     // negative hypergeometric: (U / (n_playable + 1)) * (unplayable_weight / U) -> U cancels
-    float pick_loss = (weight_with_multi(&g->hands, BONEYARD, multi) - w_playable) / (n_playable + 1.0f);
+    float pick_loss = (weight_with_liquid(&g->hands, BONEYARD, all_liquid) - w_playable) / (n_playable + 1.0f);
     int sign = (g->turn == 0) ? 1 : -1;
-    return (weight_with_multi(&g->hands, 0, multi) - weight_with_multi(&g->hands, 1, multi)) + sign * pick_loss;
+    return (weight_with_liquid(&g->hands, 0, all_liquid) - weight_with_liquid(&g->hands, 1, all_liquid)) + sign * pick_loss;
 }
 
 void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int n, int depth, int root_turn, float path_prob, float eps, int *nodes, int *flags){
@@ -217,17 +217,17 @@ static float expected_score_from_sorted(const ScoredMove sorted[], int n, int li
     return acc;
 }
 
-static inline void search_play_bit(Game *g, uint32_t bit, uint32_t multi, int *end_ptr, int new_end){
-    *end_ptr = new_end;
+static inline void search_play_tile(Game *g, uint32_t bit, uint32_t all_liquid, int *snake_end, int new_end){
+    *snake_end = new_end;
     clear_tile_bit(&g->hands, bit);
     g->hands.hand_sizes[g->turn]--;
-    if(multi & bit)
+    if(all_liquid & bit)
         emit_collapse(&g->hands);
     g->turn = (int)((unsigned)(g->turn + 1) % NP);
     g->pass_counter = 0;
 }
 
-static inline void search_unplay_ends(Game *g, int prev_left, int prev_right, Hands *prev, int prev_pc){
+static inline void search_unplay_tile(Game *g, int prev_left, int prev_right, Hands *prev, int prev_pc){
     g->snake.left = prev_left;
     g->snake.right = prev_right;
     g->turn = (int)((unsigned)(g->turn + NP - 1) % NP);
@@ -256,47 +256,47 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     float pass_score = 0, prob = 0, best_score;
     int flags = 0;
 
-    uint32_t pmask = anchor.poss[g->turn];
-    uint32_t multi = hands_multi(&anchor);
+    uint32_t hand_mask = anchor.possible[g->turn];
+    uint32_t all_liquid = all_liquid_tiles(&anchor);
     uint32_t side_masks[2] = {
-        pmask & PIP_MASK[left],
-        (left != right) ? (pmask & PIP_MASK[right]) : 0u,
+        hand_mask & PIP_MASK[left],
+        (left != right) ? (hand_mask & PIP_MASK[right]) : 0u,
     };
     int side_ends[2] = { left, right };
-    uint32_t play_union = side_masks[0] | side_masks[1];
-    int cant_pass = (play_union & ~multi) != 0;
+    uint32_t playable_mask = side_masks[0] | side_masks[1];
+    int cant_pass = (playable_mask & ~all_liquid) != 0;
 
     if(!cant_pass){
-        int n_total = (play_union ? __builtin_popcount(play_union) : 0) + ((side_masks[0] & side_masks[1]) != 0);
-        process_absence(g, &anchor, &pass_score, &prob, n_total, depth, root_turn, path_prob, eps, nodes, &flags);
+        int num_moves = (playable_mask ? __builtin_popcount(playable_mask) : 0) + ((side_masks[0] & side_masks[1]) != 0);
+        process_absence(g, &anchor, &pass_score, &prob, num_moves, depth, root_turn, path_prob, eps, nodes, &flags);
     }
     if(get_fallback()){
         *out_flags = 0;
         return 0;
     }
-    if(!play_union){
+    if(!playable_mask){
         *out_flags = flags;
         return pass_score;
     }
 
     int maximizing = g->turn != 0;
     float play_prob = path_prob * (1.0f - prob);
-    uint32_t turn_liq = liquid_mask(g->turn, &anchor, multi);
-    if(turn_liq == 0){
+    uint32_t player_liquid = liquid_mask(g->turn, &anchor, all_liquid);
+    if(player_liquid == 0){
         best_score = maximizing ? -FLT_MAX : FLT_MAX;
         for(int side = 0; side < 2; side++){
-            uint32_t m = side_masks[side];
-            int *end_ptr = side ? &g->snake.right : &g->snake.left;
-            int end_val = side_ends[side];
-            while(m){
-                uint32_t bit = m & -m;
-                int id = __builtin_ctz(m);
-                m ^= bit;
-                search_play_bit(g, bit, multi, end_ptr, TILE_WEIGHT[id] - end_val);
-                int sf = 0;
-                float score = expectiminimax(g, depth - 1, root_turn, play_prob, eps, nodes, &sf);
-                flags |= sf;
-                search_unplay_ends(g, left, right, &anchor, pc);
+            uint32_t remaining = side_masks[side];
+            int *snake_end = side ? &g->snake.right : &g->snake.left;
+            int end_pip = side_ends[side];
+            while(remaining){
+                uint32_t bit = remaining & -remaining;
+                int tile_id = __builtin_ctz(remaining);
+                remaining ^= bit;
+                search_play_tile(g, bit, all_liquid, snake_end, TILE_WEIGHT[tile_id] - end_pip);
+                int child_flags = 0;
+                float score = expectiminimax(g, depth - 1, root_turn, play_prob, eps, nodes, &child_flags);
+                flags |= child_flags;
+                search_unplay_tile(g, left, right, &anchor, pc);
                 if(get_fallback()){
                     *out_flags = 0;
                     return 0;
@@ -305,35 +305,35 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
             }
         }
     } else {
-        uint32_t turn_sol = solid_mask(g->turn, &anchor, multi);
-        int liq_sz = __builtin_popcount(turn_liq);
-        int sol_sz = turn_sol ? __builtin_popcount(turn_sol) : 0;
-        int collapsing_size = anchor.hand_sizes[g->turn] - sol_sz;
-        float move_prob = play_prob * (float)collapsing_size / liq_sz;
-        uint32_t sym_bit = (left != right) ? TILE_BIT[left][right] : 0u;
+        uint32_t player_solid = solid_mask(g->turn, &anchor, all_liquid);
+        int liquid_count = __builtin_popcount(player_liquid);
+        int solid_count = player_solid ? __builtin_popcount(player_solid) : 0;
+        int collapsing_size = anchor.hand_sizes[g->turn] - solid_count;
+        float move_prob = play_prob * (float)collapsing_size / liquid_count;
+        uint32_t symmetric_bit = (left != right) ? TILE_BIT[left][right] : 0u;
         ScoredMove sorted[MAX_NUM_PLY_MOVE];
         int n = 0;
         for(int side = 0; side < 2; side++){
-            uint32_t m = side_masks[side];
-            int *end_ptr = side ? &g->snake.right : &g->snake.left;
-            int end_val = side_ends[side];
-            while(m){
-                uint32_t bit = m & -m;
-                int id = __builtin_ctz(m);
-                m ^= bit;
-                search_play_bit(g, bit, multi, end_ptr, TILE_WEIGHT[id] - end_val);
-                int sf = 0;
-                float score = expectiminimax(g, depth - 1, root_turn, move_prob, eps, nodes, &sf);
-                flags |= sf;
-                search_unplay_ends(g, left, right, &anchor, pc);
+            uint32_t remaining = side_masks[side];
+            int *snake_end = side ? &g->snake.right : &g->snake.left;
+            int end_pip = side_ends[side];
+            while(remaining){
+                uint32_t bit = remaining & -remaining;
+                int tile_id = __builtin_ctz(remaining);
+                remaining ^= bit;
+                search_play_tile(g, bit, all_liquid, snake_end, TILE_WEIGHT[tile_id] - end_pip);
+                int child_flags = 0;
+                float score = expectiminimax(g, depth - 1, root_turn, move_prob, eps, nodes, &child_flags);
+                flags |= child_flags;
+                search_unplay_tile(g, left, right, &anchor, pc);
                 if(get_fallback()){
                     *out_flags = 0;
                     return 0;
                 }
                 ScoredMove entry = {
                     .score = score,
-                    .is_certain = (multi & bit) == 0,
-                    .is_symmetric = (bit == sym_bit),
+                    .is_certain = (all_liquid & bit) == 0,
+                    .is_symmetric = (bit == symmetric_bit),
                 };
                 int j = n++;
                 while(j > 0 && (maximizing ? (entry.score > sorted[j - 1].score) : (entry.score < sorted[j - 1].score))){
@@ -343,7 +343,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
                 sorted[j] = entry;
             }
         }
-        best_score = expected_score_from_sorted(sorted, n, liq_sz, collapsing_size);
+        best_score = expected_score_from_sorted(sorted, n, liquid_count, collapsing_size);
     }
     *out_flags = flags;
     return prob * pass_score + (1.0f - prob) * best_score;
