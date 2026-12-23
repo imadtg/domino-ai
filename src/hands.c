@@ -201,7 +201,7 @@ void print_hands(Hands *hands){
 
 void get_hand_sizes(Hands *hands) {
     // TODO: allow silent games
-    int size;
+    int size = 0;
     for(int i = 0; i < NP; i++){
         printf("Player %d: ", i);
         scanf("%d", &size);

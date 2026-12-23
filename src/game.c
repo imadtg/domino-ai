@@ -19,6 +19,8 @@ void init_game(Game *g) {
 }
 
 uint32_t snake_play_mask(Snake *s){
+    if(snake_is_empty(s))
+        return ALL_TILES_MASK;
     return PIP_MASK[s->left] | PIP_MASK[s->right];
 }
 
@@ -149,9 +151,7 @@ void get_playable_perfect_picking_moves(Game *g, Move moves[], int *n){
     *n = 0;
     if(g->hands.hand_sizes[BONEYARD] == 0)
         return;
-    uint32_t remaining = g->hands.possible[BONEYARD];
-    if(!snake_is_empty(&g->snake))
-        remaining &= snake_play_mask(&g->snake);
+    uint32_t remaining = g->hands.possible[BONEYARD] & snake_play_mask(&g->snake);
     while(remaining){
         int tile_id = __builtin_ctz(remaining);
         remaining &= remaining - 1;
@@ -165,7 +165,7 @@ void get_playable_perfect_picking_moves(Game *g, Move moves[], int *n){
 float pick_unplayable_domino_probability_from_moves(Game *g, Move play_perf[], int nplayperf){
     if(!boneyard_is_pickable(&g->hands))
         return 0.0f;
-    uint32_t unplayable_mask = snake_is_empty(&g->snake) ? 0 : ~snake_play_mask(&g->snake);
+    uint32_t unplayable_mask = ~snake_play_mask(&g->snake);
     int n_solid = __builtin_popcount(solid_mask(BONEYARD, &g->hands) & unplayable_mask);
     int n_liquid = __builtin_popcount(liquid_mask(BONEYARD, &g->hands) & unplayable_mask);
     return pick_unplayable_domino_probability(g, n_solid, n_liquid);

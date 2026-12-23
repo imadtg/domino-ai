@@ -39,8 +39,8 @@ WASM_DEV_TARGET = dist/dev/index.mjs
 ENGINE_TARGET = dist/engine.js
 ENGINE_DEV_TARGET = dist/dev/engine.js
 
-NATIVE_CFLAGS = -c -Wall -O3 -flto -march=native
-NATIVE_LDFLAGS = -O3 -flto -march=native
+NATIVE_CFLAGS = -c -Wall -O3 -flto -march=native -ffp-contract=off
+NATIVE_LDFLAGS = -O3 -flto -march=native -ffp-contract=off
 
 NATIVE_DEBUG_CFLAGS = -c -Wall -O0 -g $(NATIVE_DEBUG_SANITIZERS)
 NATIVE_DEBUG_LDFLAGS = -O0 -g $(NATIVE_DEBUG_SANITIZERS)
