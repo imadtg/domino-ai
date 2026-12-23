@@ -1,15 +1,13 @@
 #ifndef SNAKE_H
 #define SNAKE_H
-#include "block.h"
-#include "move.h"
+#include "cst.h"
 
 typedef struct {
-    Block* head;
-    Block* tail;
+    int left;
+    int right;
 } Snake;
 
-void print_snake(Snake *snake);
-void add_block(Snake *s, Block *block, enum Type type);
-void remove_block(Snake *s, enum Type type);
+void init_snake(Snake *s);
+int snake_is_empty(Snake *s);
 
 #endif

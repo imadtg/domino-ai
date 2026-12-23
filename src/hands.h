@@ -1,79 +1,51 @@
 #ifndef HANDS_H
 #define HANDS_H
+#include <stdint.h>
 #include "cst.h"
 
+#define ALL_TILES_MASK ((1u << DCOUNT) - 1)
+#define WEIGHT_BITS 7
+#define WEIGHT_CHUNKS ((DCOUNT + WEIGHT_BITS - 1) / WEIGHT_BITS)
+#define WEIGHT_TABLE_SIZE (1 << WEIGHT_BITS)
+#define WEIGHT_MASK ((1u << WEIGHT_BITS) - 1)
+
+// Canonical bitboard tables (populated at startup).
+extern uint32_t TILE_BIT[PIPS][PIPS];
+extern uint8_t TILE_HIGH[DCOUNT];
+extern uint8_t TILE_LOW[DCOUNT];
+extern uint8_t TILE_WEIGHT[DCOUNT];
+extern uint32_t PIP_MASK[PIPS];
+extern uint8_t WEIGHT_TABLE[WEIGHT_CHUNKS][WEIGHT_TABLE_SIZE];
+
 typedef struct {
-    int size; // the span of the group
-    int weight; // the weight of the group
-} GroupInfo;
-
-typedef GroupInfo LiquidGroup;
-
-typedef GroupInfo SolidGroup;
-
-typedef struct {
-    int ownership[PIPS][PIPS]; // the mask of ownership of every domino, is 1 in the bit in the position of the player if the player can have the domino, 0 otherwise.
-    int hand_sizes[NP+1];
-    LiquidGroup liquid_groups[NP+1]; // this is the table that stores the liquid groups of each player's hand.
-    SolidGroup solid_groups[NP+1]; // this is the table that stores the solid group of each player's hand.
+    uint32_t possible[NP + 1];  // bit tile_id set iff tile can be in owner's hand
+    uint8_t hand_sizes[NP + 1];
 } Hands;
 
-// Weight calculation
-int calc_solid_weight(int player, Hands *hands);
-int calc_liquid_weight(int player, Hands *hands, int *size);
-float calc_collapsed_liquid_weight(int player, Hands *hands, int collapsing_size);
-float calc_true_liquid_weight(int player, Hands *hands);
-float calc_weight(int player, Hands *hands);
-
-// Solid weight management
-void increment_solid(int player, Hands *hands, int i, int j);
-void decrement_solid(int player, Hands *hands, int i, int j);
-
-// Liquid weight management
-void increment_liquid(int player, Hands *hands, int i, int j);
-void decrement_liquid(int player, Hands *hands, int i, int j);
-
-// Conversions
-void convert_to_solid(int player, Hands *hands, int i, int j);
-void convert_to_liquid(int player, Hands *hands, int i, int j);
-
-// Ownership management
-void set_ownership(int value, Hands *hands, int i, int j);
-void or_ownership(int value, Hands *hands, int i, int j);
-void and_ownership(int value, Hands *hands, int i, int j);
+// Bitboard helpers
+uint32_t all_liquid_tiles(Hands *hands);
+uint32_t solid_mask(int player, Hands *hands);
+uint32_t liquid_mask(int player, Hands *hands);
+int solid_size(int player, Hands *hands);
+int liquid_size(int player, Hands *hands);
+void clear_tile_bit(Hands *hands, uint32_t bit);
+int mask_weight(uint32_t mask);
 
 // Ownership queries
 int possible_possession(int player, Hands *hands, int i, int j);
-int sole_possession(int player, Hands *hands, int i, int j);
-int no_possession(Hands *hands, int i, int j);
 int certain(Hands *hands, int i, int j);
-int sole_owner(Hands *hands, int i, int j);
 
 // Hand testing
 int hand_is_solid(int player, Hands *hands);
-int hand_is_liquid(int player, Hands *hands);
 int hand_is_empty(int player, Hands *hands);
 int boneyard_is_pickable(Hands *hands);
 
 // Ownership modifications after moves/start
-void set_sole_owner_pick(int player, Hands *hands, int i, int j);
 void collapse_piece(int player, Hands *hands, int i, int j);
 void absent_piece(int player, Hands *hands, int i, int j);
-void set_sole_owner_start(int player, Hands *hands, int i, int j);
-void set_outside_owner_start(int player, Hands *hands, int i, int j);
-void set_everywhere_start(Hands *hands, int i, int j);
-void set_possible_owner_pick(int player, Hands *hands, int i, int j);
-void clear_owner_pass(int player, Hands *hands, int i, int j);
-void clear_owner_play(int player, Hands *hands, int i, int j);
-void collapse_hand_solidify(int player, Hands *hands);
-void collapse_hand_evaporate(int player, Hands *hands);
-void cascade_collapse(int player, Hands *hands);
-int collapse_hand(int player, Hands *hands);
 void emit_collapse(Hands *hands);
 
 // Weight queries
-int solid_weight(Hands *hands, int player);
-float collapsed_liquid_weight(Hands *hands, int player);
 float weight(Hands *hands, int player);
 
 // Hand print
