@@ -217,7 +217,7 @@ void unplay_move(Game *g, Move move, Hands *prev, int prev_pc){
 
 // this is a bad name
 void absent(Game *g){ // this makes all playable dominoes not in this hand, used in passes and imperfect picks
-    g->hands.possible[g->turn] &= ~(snake_play_mask(&g->snake) & all_liquid_tiles(&g->hands));
+    g->hands.possible[g->turn] &= ~snake_play_mask(&g->snake);
 }
 
 void absence_event(Game *g){
