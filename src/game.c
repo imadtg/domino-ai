@@ -69,13 +69,25 @@ void print_game(Game *g){
     printf("Pass Counter: %d\n", g->pass_counter);
 }
 
+PlayableTiles get_playable_tiles(Game *g){
+    uint32_t hand_mask = g->hands.possible[g->turn];
+    if(snake_is_empty(&g->snake))
+        return (PlayableTiles){ hand_mask, 0 };
+    int left = g->snake.left;
+    int right = g->snake.right;
+    return (PlayableTiles){
+        hand_mask & PIP_MASK[left],
+        (left != right) ? (hand_mask & PIP_MASK[right]) : 0,
+    };
+}
+
 KEEPALIVE
 void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_pass){
     *n = 0;
-    uint32_t hand_mask = g->hands.possible[g->turn];
+    PlayableTiles playable = get_playable_tiles(g);
     if(snake_is_empty(&g->snake)){
-        *cant_pass = (hand_mask != 0);
-        uint32_t remaining = hand_mask;
+        *cant_pass = (playable.left != 0);
+        uint32_t remaining = playable.left;
         while(remaining){
             int tile_id = __builtin_ctz(remaining);
             remaining &= remaining - 1;
@@ -88,10 +100,7 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
     }
     int left = g->snake.left;
     int right = g->snake.right;
-    uint32_t all_liquid = all_liquid_tiles(&g->hands);
-    uint32_t left_mask = hand_mask & PIP_MASK[left];
-    uint32_t solid_playable = left_mask & ~all_liquid;
-    uint32_t remaining = left_mask;
+    uint32_t remaining = playable.left;
     while(remaining){
         int tile_id = __builtin_ctz(remaining);
         remaining &= remaining - 1;
@@ -100,20 +109,17 @@ void get_playing_moves(Game *g, Move moves[MAX_NUM_PLY_MOVE], int *n, int *cant_
         moves[*n].type = LEFT;
         (*n)++;
     }
-    if(left != right){
-        uint32_t right_mask = hand_mask & PIP_MASK[right];
-        solid_playable |= (right_mask & ~all_liquid);
-        remaining = right_mask;
-        while(remaining){
-            int tile_id = __builtin_ctz(remaining);
-            remaining &= remaining - 1;
-            moves[*n].play.left = right;
-            moves[*n].play.right = TILE_WEIGHT[tile_id] - right;
-            moves[*n].type = RIGHT;
-            (*n)++;
-        }
+    remaining = playable.right;
+    while(remaining){
+        int tile_id = __builtin_ctz(remaining);
+        remaining &= remaining - 1;
+        moves[*n].play.left = right;
+        moves[*n].play.right = TILE_WEIGHT[tile_id] - right;
+        moves[*n].type = RIGHT;
+        (*n)++;
     }
-    *cant_pass = (solid_playable != 0);
+    uint32_t all_liquid = all_liquid_tiles(&g->hands);
+    *cant_pass = ((playable.left | playable.right) & ~all_liquid) != 0;
 }
 
 void get_perfect_picking_moves(Game *g, Move moves[], int *n){
@@ -196,9 +202,11 @@ float pass_probability(Game *g, int n){ // n is the number of distinct playable 
 }
 
 
-void play_move(Game *g, Move move){
-    add_block(&g->snake, move.type, move.play.left, move.play.right);
-    uint32_t bit = TILE_BIT[move.play.left][move.play.right];
+void play_tile(Game *g, uint32_t bit, enum Type side, int new_end){
+    if(side == LEFT)
+        g->snake.left = new_end;
+    else
+        g->snake.right = new_end;
     uint32_t all_liquid = all_liquid_tiles(&g->hands);
     clear_tile_bit(&g->hands, bit);
     g->hands.hand_sizes[g->turn]--;
@@ -208,8 +216,20 @@ void play_move(Game *g, Move move){
     g->pass_counter = 0;
 }
 
-void unplay_move(Game *g, Move move, Hands *prev, int prev_pc){
-    remove_block(&g->snake, move.type);
+void play_move(Game *g, Move move){
+    uint32_t bit = TILE_BIT[move.play.left][move.play.right];
+    if(snake_is_empty(&g->snake)){
+        g->snake.left = move.play.left;
+        g->snake.right = move.play.right;
+        play_tile(g, bit, LEFT, move.play.left);
+        return;
+    }
+    int new_end = (move.type == LEFT) ? move.play.left : move.play.right;
+    play_tile(g, bit, move.type, new_end);
+}
+
+void unplay_move(Game *g, Snake prev_snake, Hands *prev, int prev_pc){
+    g->snake = prev_snake;
     g->turn = (g->turn - 1 + NP) % NP;
     g->hands = *prev;
     g->pass_counter = prev_pc;

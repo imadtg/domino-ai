@@ -5,9 +5,47 @@
 #include "game.h"
 #include "minimax.h"
 
+typedef struct {
+    Domino tiles[DCOUNT * 2];
+    int tail_index;
+    int head_index;
+} CliSnake;
+
+void cli_snake_init(CliSnake *snake){
+    snake->tail_index = DCOUNT;
+    snake->head_index = DCOUNT - 1;
+}
+
+void cli_snake_add(CliSnake *snake, Move move){
+    if(snake->tail_index > snake->head_index){
+        snake->tail_index = DCOUNT;
+        snake->head_index = DCOUNT;
+        snake->tiles[DCOUNT] = move.play;
+        return;
+    }
+    if(move.type == LEFT)
+        snake->tiles[--snake->tail_index] = move.play;
+    else if(move.type == RIGHT)
+        snake->tiles[++snake->head_index] = move.play;
+}
+
+void cli_print_game(Game *g, CliSnake *snake){
+    printf("-------------------------------------------------------------\n");
+    print_hands(&g->hands);
+    printf("Snake: ");
+    for(int i = snake->tail_index; i <= snake->head_index; i++){
+        printf("[%d|%d]", snake->tiles[i].left, snake->tiles[i].right);
+    }
+    printf("\n");
+    printf("Turn: %d\n", g->turn);
+    printf("Pass Counter: %d\n", g->pass_counter);
+}
+
 void start(){
     Game *g = malloc(sizeof(Game));
+    CliSnake cli_snake;
     init_game(g);
+    cli_snake_init(&cli_snake);
     get_hand_sizes(&g->hands);
     get_hand(&g->hands, SELF);
     printf("Game starts with turn : ");
@@ -17,7 +55,7 @@ void start(){
     float unplayable_prob, pass_prob;
     Move moves[DCOUNT], playable_picking_moves[DCOUNT], picking_moves[DCOUNT], move;
     do {
-        print_game(g);
+        cli_print_game(g, &cli_snake);
         get_playing_moves(g, moves, &n, &cant_pass);
         print_playing_moves(moves, n);
         printf("%d moves\n", n);
@@ -49,6 +87,7 @@ void start(){
             }
         } else if (cant_pass && n == 1){
             play_move(g, moves[0]);
+            cli_snake_add(&cli_snake, moves[0]);
             continue;
         }
         if(!cant_pass && n == 0)
@@ -66,6 +105,7 @@ void start(){
             scanf("%d %d", &move.play.left, &move.play.right);
             if(playable_move(&g->snake, move.type, move.play.left, move.play.right) && possible_possession(g->turn, &g->hands, move.play.left, move.play.right)){
                 play_move(g, move);
+                cli_snake_add(&cli_snake, move);
             } else {
                 printf("invalid move\n");
             }
@@ -125,10 +165,11 @@ void start(){
             printf("\n");
             if(ai_play){
                 play_move(g, move);
+                cli_snake_add(&cli_snake, move);
             }
         }
     } while(!over(g));
-    print_game(g);
+    cli_print_game(g, &cli_snake);
     printf("game over, score: %f\n", endgame_evaluation(g));
 }
 
