@@ -42,7 +42,8 @@ void print_game(Game *g, SnakeTiles *snake){
 }
 
 void start(){
-    Game *g = malloc(sizeof(Game));
+    Game game;
+    Game *g = &game;
     SnakeTiles snake_tiles;
     init_game(g);
     init_snake_tiles(&snake_tiles);
