@@ -9,11 +9,10 @@
 // Below this root-score probability, rare pick branches are estimated with pick_loss_evaluation instead of expanded.
 #define PROB_EPS 0.03f
 
-// --- Transposition table (2-way associative, 65,536 buckets * 32 B = 2.0 MB) ---
-// slot[0] prefers exact or deeper entries; slot[1] is always-replace.
-#define TT_BUCKET_BITS 16
-#define TT_NUM_BUCKETS (1u << TT_BUCKET_BITS)
-#define TT_BUCKET_MASK (TT_NUM_BUCKETS - 1u)
+// --- Transposition table (direct-mapped always-replace, 131,072 entries * 16 B = 2.0 MB) ---
+#define TT_INDEX_BITS 17
+#define TT_NUM_ENTRIES (1u << TT_INDEX_BITS)
+#define TT_INDEX_MASK (TT_NUM_ENTRIES - 1u)
 #define TT_MIN_DEPTH 2
 // Every depth-1 step either plays a tile (<= DCOUNT) or draws from boneyard (< DCOUNT),
 // so any game finishes within 2 * DCOUNT - 1 plies (55 for double-6); 255 is an unreachable sentinel for Infinity.
@@ -32,11 +31,7 @@ typedef struct {
     uint8_t flags;
 } TTEntry;
 
-typedef struct {
-    TTEntry slot[2];
-} TTBucket;
-
-TTBucket TRANSPOSITION_TABLE[TT_NUM_BUCKETS];
+TTEntry TRANSPOSITION_TABLE[TT_NUM_ENTRIES];
 
 uint64_t tt_mix64(uint64_t x){
     x ^= x >> 30;
@@ -69,7 +64,7 @@ void tt_hash(Game *g, int root_turn, uint32_t *index, uint64_t *signature){
         h0 = ((h0 ^ (h0 >> 32)) ^ word) * 0x9e3779b97f4a7c15ULL;
         h1 = ((h1 ^ (h1 >> 32)) + word) * 0xbf58476d1ce4e5b9ULL;
     }
-    *index = (uint32_t)(tt_mix64(h0) & TT_BUCKET_MASK);
+    *index = (uint32_t)(tt_mix64(h0) & TT_INDEX_MASK);
     *signature = tt_mix64(h1);
 }
 
@@ -83,24 +78,21 @@ uint16_t tt_quantize_eps(float eps, float path_prob){
 }
 
 int tt_probe(uint32_t index, uint64_t signature, int tt_depth, uint16_t local_eps, float *out_score, int *out_flags){
-    TTBucket *bucket = &TRANSPOSITION_TABLE[index];
-    for(int s = 0; s < 2; s++){
-        TTEntry *entry = &bucket->slot[s];
-        uint8_t flags = entry->flags;
-        if(!(flags & TT_FLAG_VALID) || entry->signature != signature)
-            continue;
-        if(flags & TT_FLAG_EXACT_TERM){
-            *out_score = entry->score;
-            *out_flags = 0;
-            return 1;
-        }
-        // Sound to reuse at the same depth whenever stored cutoff <= current cutoff (unpruned has local_eps == 0).
-        if(entry->depth == tt_depth && entry->local_eps <= local_eps){
-            *out_score = entry->score;
-            *out_flags = ((flags & TT_FLAG_PRUNED) ? SEARCH_FLAG_PRUNED : 0)
-                | ((flags & TT_FLAG_HIT_HORIZON) ? SEARCH_FLAG_HIT_HORIZON : 0);
-            return 1;
-        }
+    TTEntry *entry = &TRANSPOSITION_TABLE[index];
+    uint8_t flags = entry->flags;
+    if(!(flags & TT_FLAG_VALID) || entry->signature != signature)
+        return 0;
+    if(flags & TT_FLAG_EXACT_TERM){
+        *out_score = entry->score;
+        *out_flags = 0;
+        return 1;
+    }
+    // Sound to reuse at the same depth whenever stored cutoff <= current cutoff (unpruned has local_eps == 0).
+    if(entry->depth == tt_depth && entry->local_eps <= local_eps){
+        *out_score = entry->score;
+        *out_flags = ((flags & TT_FLAG_PRUNED) ? SEARCH_FLAG_PRUNED : 0)
+            | ((flags & TT_FLAG_HIT_HORIZON) ? SEARCH_FLAG_HIT_HORIZON : 0);
+        return 1;
     }
     return 0;
 }
@@ -112,38 +104,20 @@ void tt_store(uint32_t index, uint64_t signature, int tt_depth, uint16_t local_e
         | ((flags & SEARCH_FLAG_HIT_HORIZON) ? TT_FLAG_HIT_HORIZON : 0u);
     uint16_t stored_eps = (flags & SEARCH_FLAG_PRUNED) ? local_eps : 0u;
     uint8_t depth_byte = (uint8_t)tt_depth;
-    TTBucket *bucket = &TRANSPOSITION_TABLE[index];
-    for(int s = 0; s < 2; s++){
-        TTEntry *entry = &bucket->slot[s];
-        if((entry->flags & TT_FLAG_VALID) && entry->signature == signature){
-            if(entry->flags & TT_FLAG_EXACT_TERM)
-                return;
-            if((entry_flags & TT_FLAG_EXACT_TERM) || depth_byte > entry->depth ||
-                (depth_byte == entry->depth && stored_eps < entry->local_eps)){
-                entry->score = score;
-                entry->local_eps = stored_eps;
-                entry->depth = depth_byte;
-                entry->flags = entry_flags;
-            }
+    TTEntry *entry = &TRANSPOSITION_TABLE[index];
+    if((entry->flags & TT_FLAG_VALID) && entry->signature == signature){
+        if(entry->flags & TT_FLAG_EXACT_TERM)
             return;
-        }
+        if(!(entry_flags & TT_FLAG_EXACT_TERM) && depth_byte < entry->depth)
+            return;
+        if(!(entry_flags & TT_FLAG_EXACT_TERM) && depth_byte == entry->depth && stored_eps >= entry->local_eps)
+            return;
     }
-    TTEntry *primary = &bucket->slot[0];
-    TTEntry *target;
-    if(!(primary->flags & TT_FLAG_VALID) ||
-        ((entry_flags & TT_FLAG_EXACT_TERM) && !(primary->flags & TT_FLAG_EXACT_TERM)) ||
-        (!(primary->flags & TT_FLAG_EXACT_TERM) && depth_byte >= primary->depth)){
-        if(primary->flags & TT_FLAG_VALID)
-            bucket->slot[1] = *primary;
-        target = primary;
-    } else {
-        target = &bucket->slot[1];
-    }
-    target->signature = signature;
-    target->score = score;
-    target->local_eps = stored_eps;
-    target->depth = depth_byte;
-    target->flags = entry_flags;
+    entry->signature = signature;
+    entry->score = score;
+    entry->local_eps = stored_eps;
+    entry->depth = depth_byte;
+    entry->flags = entry_flags;
 }
 
 float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags);
