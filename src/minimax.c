@@ -25,7 +25,7 @@
 typedef struct {
     uint64_t lock;
     float score;
-    uint16_t path_prob;
+    uint16_t local_eps; // quantized eps / path_prob (0 = unpruned, 65535 = eps > path_prob)
     int8_t depth;
     uint8_t flags;
 } TTEntry;
@@ -71,15 +71,16 @@ void tt_hash(Game *g, int root_turn, uint32_t *index, uint64_t *lock){
     *lock = tt_mix64(h1);
 }
 
-uint16_t tt_quantize_prob(float path_prob){
-    if(path_prob <= 0.0f)
+uint16_t tt_quantize_eps(float eps, float path_prob){
+    if(eps <= 0.0f)
         return 0;
-    if(path_prob >= 1.0f)
+    if(path_prob <= 0.0f || eps > path_prob)
         return 65535u;
-    return (uint16_t)(path_prob * 65535.0f);
+    uint32_t q = (uint32_t)((eps / path_prob) * 65534.0f);
+    return (q == 0) ? 1u : (uint16_t)q;
 }
 
-int tt_probe(uint32_t index, uint64_t lock, int tt_depth, float eps, uint16_t quantized_prob, float *out_score, int *out_flags){
+int tt_probe(uint32_t index, uint64_t lock, int tt_depth, uint16_t local_eps, float *out_score, int *out_flags){
     TTBucket *bucket = &TRANSPOSITION_TABLE[index];
     for(int s = 0; s < 2; s++){
         TTEntry *entry = &bucket->slot[s];
@@ -91,28 +92,23 @@ int tt_probe(uint32_t index, uint64_t lock, int tt_depth, float eps, uint16_t qu
             *out_flags = 0;
             return 1;
         }
-        if(entry->depth == tt_depth){
-            if(!(flags & TT_FLAG_PRUNED)){
-                *out_score = entry->score;
-                *out_flags = (flags & TT_FLAG_HIT_HORIZON) ? SEARCH_FLAG_HIT_HORIZON : 0;
-                return 1;
-            }
-            // Pruned entries are sound to reuse when pruning is active and stored path_prob >= current path_prob.
-            if(eps > 0.0f && quantized_prob <= entry->path_prob){
-                *out_score = entry->score;
-                *out_flags = SEARCH_FLAG_PRUNED | ((flags & TT_FLAG_HIT_HORIZON) ? SEARCH_FLAG_HIT_HORIZON : 0);
-                return 1;
-            }
+        // Sound to reuse at the same depth whenever stored cutoff <= current cutoff (unpruned has local_eps == 0).
+        if(entry->depth == tt_depth && entry->local_eps <= local_eps){
+            *out_score = entry->score;
+            *out_flags = ((flags & TT_FLAG_PRUNED) ? SEARCH_FLAG_PRUNED : 0)
+                | ((flags & TT_FLAG_HIT_HORIZON) ? SEARCH_FLAG_HIT_HORIZON : 0);
+            return 1;
         }
     }
     return 0;
 }
 
-void tt_store(uint32_t index, uint64_t lock, int tt_depth, uint16_t quantized_prob, float score, int flags){
+void tt_store(uint32_t index, uint64_t lock, int tt_depth, uint16_t local_eps, float score, int flags){
     uint8_t entry_flags = TT_FLAG_VALID
         | ((flags == 0) ? TT_FLAG_EXACT_TERM : 0u)
         | ((flags & SEARCH_FLAG_PRUNED) ? TT_FLAG_PRUNED : 0u)
         | ((flags & SEARCH_FLAG_HIT_HORIZON) ? TT_FLAG_HIT_HORIZON : 0u);
+    uint16_t stored_eps = (flags & SEARCH_FLAG_PRUNED) ? local_eps : 0u;
     int8_t depth_byte = (int8_t)tt_depth;
     TTBucket *bucket = &TRANSPOSITION_TABLE[index];
     for(int s = 0; s < 2; s++){
@@ -120,13 +116,10 @@ void tt_store(uint32_t index, uint64_t lock, int tt_depth, uint16_t quantized_pr
         if((entry->flags & TT_FLAG_VALID) && entry->lock == lock){
             if(entry->flags & TT_FLAG_EXACT_TERM)
                 return;
-            int replaces_same_depth =
-                (!(entry_flags & TT_FLAG_PRUNED) && (entry->flags & TT_FLAG_PRUNED)) ||
-                ((entry_flags & TT_FLAG_PRUNED) && (entry->flags & TT_FLAG_PRUNED) && quantized_prob > entry->path_prob);
             if((entry_flags & TT_FLAG_EXACT_TERM) || depth_byte > entry->depth ||
-                (depth_byte == entry->depth && replaces_same_depth)){
+                (depth_byte == entry->depth && stored_eps < entry->local_eps)){
                 entry->score = score;
-                entry->path_prob = quantized_prob;
+                entry->local_eps = stored_eps;
                 entry->depth = depth_byte;
                 entry->flags = entry_flags;
             }
@@ -146,7 +139,7 @@ void tt_store(uint32_t index, uint64_t lock, int tt_depth, uint16_t quantized_pr
     }
     target->lock = lock;
     target->score = score;
-    target->path_prob = quantized_prob;
+    target->local_eps = stored_eps;
     target->depth = depth_byte;
     target->flags = entry_flags;
 }
@@ -391,13 +384,13 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     int tt_depth = (depth < 0 || depth > TT_MAX_DEPTH) ? TT_MAX_DEPTH : depth;
     uint32_t tt_index = 0;
     uint64_t tt_lock = 0;
-    uint16_t quantized_prob = 0;
+    uint16_t local_eps = 0;
     if(use_tt){
         tt_hash(g, root_turn, &tt_index, &tt_lock);
-        quantized_prob = tt_quantize_prob(path_prob);
+        local_eps = tt_quantize_eps(eps, path_prob);
         float hit_score;
         int hit_flags;
-        if(tt_probe(tt_index, tt_lock, tt_depth, eps, quantized_prob, &hit_score, &hit_flags)){
+        if(tt_probe(tt_index, tt_lock, tt_depth, local_eps, &hit_score, &hit_flags)){
             *out_flags = hit_flags;
             return hit_score;
         }
@@ -428,7 +421,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     if(!playable_mask){
         *out_flags = flags;
         if(use_tt)
-            tt_store(tt_index, tt_lock, tt_depth, quantized_prob, pass_score, flags);
+            tt_store(tt_index, tt_lock, tt_depth, local_eps, pass_score, flags);
         return pass_score;
     }
 
@@ -530,7 +523,7 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     float result = prob * pass_score + (1.0f - prob) * best_score;
     *out_flags = flags;
     if(use_tt)
-        tt_store(tt_index, tt_lock, tt_depth, quantized_prob, result, flags);
+        tt_store(tt_index, tt_lock, tt_depth, local_eps, result, flags);
     return result;
 }
 
