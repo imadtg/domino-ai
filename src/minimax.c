@@ -11,17 +11,16 @@
 
 // --- Transposition table (direct-mapped always-replace, 131,072 entries * 16 B = 2.0 MB) ---
 #define TT_INDEX_BITS 17
-#define TT_NUM_ENTRIES (1u << TT_INDEX_BITS)
-#define TT_INDEX_MASK (TT_NUM_ENTRIES - 1u)
+#define TT_NUM_ENTRIES (1 << TT_INDEX_BITS)
+#define TT_INDEX_MASK (TT_NUM_ENTRIES - 1)
 #define TT_MIN_DEPTH 2
 // Every depth-1 step either plays a tile (<= DCOUNT) or draws from boneyard (< DCOUNT),
 // so any game finishes within 2 * DCOUNT - 1 plies (55 for double-6); 255 is an unreachable sentinel for Infinity.
 #define TT_MAX_DEPTH 255
 
-#define TT_FLAG_VALID       (1u << 0)
-#define TT_FLAG_EXACT_TERM  (1u << 1) // unpruned & !hit_horizon -> exact at all depths and path_probs
-#define TT_FLAG_PRUNED      (1u << 2)
-#define TT_FLAG_HIT_HORIZON (1u << 3)
+// Stored alongside SEARCH_FLAG_HIT_HORIZON (bit 0) and SEARCH_FLAG_PRUNED (bit 1);
+// flags == TT_FLAG_VALID means exact terminal (unpruned & !hit_horizon -> exact at all depths and cutoffs).
+#define TT_FLAG_VALID (1 << 2)
 
 typedef struct {
     uint64_t signature;
@@ -41,7 +40,7 @@ uint64_t tt_mix64(uint64_t x){
     return x ^ (x >> 31);
 }
 
-void tt_hash(Game *g, int root_turn, uint32_t *index, uint64_t *signature){
+void tt_hash(Game *g, int root_turn, int *index, uint64_t *signature){
     int empty = snake_is_empty(&g->snake);
     int left = empty ? 0 : g->snake.left;
     int right = empty ? 0 : g->snake.right;
@@ -57,67 +56,52 @@ void tt_hash(Game *g, int root_turn, uint32_t *index, uint64_t *signature){
         | ((uint64_t)g->pass_counter << 21)
         | ((uint64_t)root_turn << 25);
 
-    uint64_t h0 = meta ^ 0x9e3779b97f4a7c15ULL;
-    uint64_t h1 = meta ^ 0x517cc1b727220a95ULL;
+    uint64_t h0 = (meta ^ 0x9e3779b97f4a7c15ULL) * 0xbf58476d1ce4e5b9ULL;
+    uint64_t h1 = (meta ^ 0x517cc1b727220a95ULL) * 0x9e3779b97f4a7c15ULL;
     for(int p = 0; p <= NP; p++){
         uint64_t word = ((uint64_t)g->hands.possible[p] << 8) | g->hands.hand_sizes[p];
         h0 = ((h0 ^ (h0 >> 32)) ^ word) * 0x9e3779b97f4a7c15ULL;
         h1 = ((h1 ^ (h1 >> 32)) + word) * 0xbf58476d1ce4e5b9ULL;
     }
-    *index = (uint32_t)(tt_mix64(h0) & TT_INDEX_MASK);
+    *index = (int)(tt_mix64(h0) & TT_INDEX_MASK);
     *signature = tt_mix64(h1);
 }
 
-uint16_t tt_quantize_eps(float eps, float path_prob){
+int tt_quantize_eps(float eps, float path_prob){
     if(eps <= 0.0f)
         return 0;
     if(path_prob <= 0.0f || eps > path_prob)
-        return 65535u;
-    uint32_t q = (uint32_t)((eps / path_prob) * 65534.0f);
-    return (q == 0) ? 1u : (uint16_t)q;
+        return 65535;
+    int q = (int)((eps / path_prob) * 65534.0f);
+    return (q == 0) ? 1 : q;
 }
 
-int tt_probe(uint32_t index, uint64_t signature, int tt_depth, uint16_t local_eps, float *out_score, int *out_flags){
+int tt_probe(int index, uint64_t signature, int tt_depth, int local_eps, float *out_score, int *out_flags){
     TTEntry *entry = &TRANSPOSITION_TABLE[index];
-    uint8_t flags = entry->flags;
+    int flags = entry->flags;
     if(!(flags & TT_FLAG_VALID) || entry->signature != signature)
         return 0;
-    if(flags & TT_FLAG_EXACT_TERM){
+    if(flags == TT_FLAG_VALID){
         *out_score = entry->score;
         *out_flags = 0;
         return 1;
     }
-    // Sound to reuse at the same depth whenever stored cutoff <= current cutoff (unpruned has local_eps == 0).
+    // Sound to reuse at the same depth whenever stored cutoff <= current cutoff (up to 1/65534 quantization; unpruned has local_eps == 0).
     if(entry->depth == tt_depth && entry->local_eps <= local_eps){
         *out_score = entry->score;
-        *out_flags = ((flags & TT_FLAG_PRUNED) ? SEARCH_FLAG_PRUNED : 0)
-            | ((flags & TT_FLAG_HIT_HORIZON) ? SEARCH_FLAG_HIT_HORIZON : 0);
+        *out_flags = flags & ~TT_FLAG_VALID;
         return 1;
     }
     return 0;
 }
 
-void tt_store(uint32_t index, uint64_t signature, int tt_depth, uint16_t local_eps, float score, int flags){
-    uint8_t entry_flags = TT_FLAG_VALID
-        | ((flags == 0) ? TT_FLAG_EXACT_TERM : 0u)
-        | ((flags & SEARCH_FLAG_PRUNED) ? TT_FLAG_PRUNED : 0u)
-        | ((flags & SEARCH_FLAG_HIT_HORIZON) ? TT_FLAG_HIT_HORIZON : 0u);
-    uint16_t stored_eps = (flags & SEARCH_FLAG_PRUNED) ? local_eps : 0u;
-    uint8_t depth_byte = (uint8_t)tt_depth;
+void tt_store(int index, uint64_t signature, int tt_depth, int local_eps, float score, int flags){
     TTEntry *entry = &TRANSPOSITION_TABLE[index];
-    if((entry->flags & TT_FLAG_VALID) && entry->signature == signature){
-        if(entry->flags & TT_FLAG_EXACT_TERM)
-            return;
-        if(!(entry_flags & TT_FLAG_EXACT_TERM) && depth_byte < entry->depth)
-            return;
-        if(!(entry_flags & TT_FLAG_EXACT_TERM) && depth_byte == entry->depth && stored_eps >= entry->local_eps)
-            return;
-    }
     entry->signature = signature;
     entry->score = score;
-    entry->local_eps = stored_eps;
-    entry->depth = depth_byte;
-    entry->flags = entry_flags;
+    entry->local_eps = (uint16_t)((flags & SEARCH_FLAG_PRUNED) ? local_eps : 0);
+    entry->depth = (uint8_t)tt_depth;
+    entry->flags = (uint8_t)(TT_FLAG_VALID | flags);
 }
 
 float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags);
@@ -230,7 +214,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                     if(nperf == 1){
                         perfect_pick(g, picking_moves[0]);
                         int sf = 0;
-                        *pass_score = expectiminimax(g, depth, root_turn, branch_prob, eps, nodes, &sf);
+                        *pass_score = expectiminimax(g, depth - 1, root_turn, branch_prob, eps, nodes, &sf);
                         *flags |= sf;
                         undo_perfect_pick(g, anchor);
                     } else {
@@ -358,9 +342,9 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     // --- Transposition table probe ---
     int use_tt = (depth < 0 || depth >= TT_MIN_DEPTH);
     int tt_depth = (depth < 0 || depth > TT_MAX_DEPTH) ? TT_MAX_DEPTH : depth;
-    uint32_t tt_index = 0;
+    int tt_index = 0;
     uint64_t tt_signature = 0;
-    uint16_t local_eps = 0;
+    int local_eps = 0;
     if(use_tt){
         tt_hash(g, root_turn, &tt_index, &tt_signature);
         local_eps = tt_quantize_eps(eps, path_prob);
