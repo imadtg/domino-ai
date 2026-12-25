@@ -9,6 +9,101 @@
 // Below this root-score probability, rare pick branches are estimated with pick_loss_evaluation instead of expanded.
 #define PROB_EPS 0.03f
 
+// --- Transposition table (direct-mapped always-replace, 131,072 entries * 16 B = 2.0 MB) ---
+#define TT_INDEX_BITS 17
+#define TT_NUM_ENTRIES (1 << TT_INDEX_BITS)
+#define TT_INDEX_MASK (TT_NUM_ENTRIES - 1)
+#define TT_MIN_DEPTH 2
+// Every depth-1 step either plays a tile (<= DCOUNT) or draws from boneyard (< DCOUNT),
+// so any game finishes within 2 * DCOUNT - 1 plies (55 for double-6); 255 is an unreachable sentinel for Infinity.
+#define TT_MAX_DEPTH 255
+
+// Stored alongside SEARCH_FLAG_HIT_HORIZON (bit 0) and SEARCH_FLAG_PRUNED (bit 1);
+// flags == TT_FLAG_VALID means exact terminal (unpruned & !hit_horizon -> exact at all depths and cutoffs).
+#define TT_FLAG_VALID (1 << 2)
+
+typedef struct {
+    uint64_t signature;
+    float score;
+    uint16_t local_eps; // quantized eps / path_prob (0 = unpruned, 65535 = eps > path_prob)
+    uint8_t depth;
+    uint8_t flags;
+} TTEntry;
+
+TTEntry TRANSPOSITION_TABLE[TT_NUM_ENTRIES];
+
+uint64_t tt_mix64(uint64_t x){
+    x ^= x >> 30;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27;
+    x *= 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+void tt_hash(Game *g, int root_turn, int *index, uint64_t *signature){
+    int empty = snake_is_empty(&g->snake);
+    int left = empty ? 0 : g->snake.left;
+    int right = empty ? 0 : g->snake.right;
+    if(!empty && left > right){
+        int tmp = left;
+        left = right;
+        right = tmp;
+    }
+    uint64_t meta = (uint64_t)left
+        | ((uint64_t)right << 8)
+        | ((uint64_t)empty << 16)
+        | ((uint64_t)g->turn << 17)
+        | ((uint64_t)g->pass_counter << 21)
+        | ((uint64_t)root_turn << 25);
+
+    uint64_t h0 = (meta ^ 0x9e3779b97f4a7c15ULL) * 0xbf58476d1ce4e5b9ULL;
+    uint64_t h1 = (meta ^ 0x517cc1b727220a95ULL) * 0x9e3779b97f4a7c15ULL;
+    for(int p = 0; p <= NP; p++){
+        uint64_t word = ((uint64_t)g->hands.possible[p] << 8) | g->hands.hand_sizes[p];
+        h0 = ((h0 ^ (h0 >> 32)) ^ word) * 0x9e3779b97f4a7c15ULL;
+        h1 = ((h1 ^ (h1 >> 32)) + word) * 0xbf58476d1ce4e5b9ULL;
+    }
+    *index = (int)(tt_mix64(h0) & TT_INDEX_MASK);
+    *signature = tt_mix64(h1);
+}
+
+int tt_quantize_eps(float eps, float path_prob){
+    if(eps <= 0.0f)
+        return 0;
+    if(path_prob <= 0.0f || eps > path_prob)
+        return 65535;
+    int q = (int)((eps / path_prob) * 65534.0f);
+    return (q == 0) ? 1 : q;
+}
+
+int tt_probe(int index, uint64_t signature, int tt_depth, int local_eps, float *out_score, int *out_flags){
+    TTEntry *entry = &TRANSPOSITION_TABLE[index];
+    int flags = entry->flags;
+    if(!(flags & TT_FLAG_VALID) || entry->signature != signature)
+        return 0;
+    if(flags == TT_FLAG_VALID){
+        *out_score = entry->score;
+        *out_flags = 0;
+        return 1;
+    }
+    // Sound to reuse at the same depth whenever stored cutoff <= current cutoff (up to 1/65534 quantization; unpruned has local_eps == 0).
+    if(entry->depth == tt_depth && entry->local_eps <= local_eps){
+        *out_score = entry->score;
+        *out_flags = flags & ~TT_FLAG_VALID;
+        return 1;
+    }
+    return 0;
+}
+
+void tt_store(int index, uint64_t signature, int tt_depth, int local_eps, float score, int flags){
+    TTEntry *entry = &TRANSPOSITION_TABLE[index];
+    entry->signature = signature;
+    entry->score = score;
+    entry->local_eps = (uint16_t)((flags & SEARCH_FLAG_PRUNED) ? local_eps : 0);
+    entry->depth = (uint8_t)tt_depth;
+    entry->flags = (uint8_t)(TT_FLAG_VALID | flags);
+}
+
 float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float eps, int *nodes, int *out_flags);
 
 volatile _Atomic int32_t FALLBACK = 0;
@@ -119,7 +214,7 @@ void process_absence(Game *g, Hands *anchor, float *pass_score, float *prob, int
                     if(nperf == 1){
                         perfect_pick(g, picking_moves[0]);
                         int sf = 0;
-                        *pass_score = expectiminimax(g, depth, root_turn, branch_prob, eps, nodes, &sf);
+                        *pass_score = expectiminimax(g, depth - 1, root_turn, branch_prob, eps, nodes, &sf);
                         *flags |= sf;
                         undo_perfect_pick(g, anchor);
                     } else {
@@ -244,6 +339,23 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
         return heuristic_evaluation(g);
     }
 
+    // --- Transposition table probe ---
+    int use_tt = (depth < 0 || depth >= TT_MIN_DEPTH);
+    int tt_depth = (depth < 0 || depth > TT_MAX_DEPTH) ? TT_MAX_DEPTH : depth;
+    int tt_index = 0;
+    uint64_t tt_signature = 0;
+    int local_eps = 0;
+    if(use_tt){
+        tt_hash(g, root_turn, &tt_index, &tt_signature);
+        local_eps = tt_quantize_eps(eps, path_prob);
+        float hit_score;
+        int hit_flags;
+        if(tt_probe(tt_index, tt_signature, tt_depth, local_eps, &hit_score, &hit_flags)){
+            *out_flags = hit_flags;
+            return hit_score;
+        }
+    }
+
     // --- Snapshot state and gather playable tiles ---
     int pc = g->pass_counter;
     Snake prev_snake = g->snake;
@@ -268,6 +380,8 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     }
     if(!playable_mask){
         *out_flags = flags;
+        if(use_tt)
+            tt_store(tt_index, tt_signature, tt_depth, local_eps, pass_score, flags);
         return pass_score;
     }
 
@@ -366,8 +480,11 @@ float expectiminimax(Game *g, int depth, int root_turn, float path_prob, float e
     }
 
     // --- Combine absence and play expectations ---
+    float result = prob * pass_score + (1.0f - prob) * best_score;
     *out_flags = flags;
-    return prob * pass_score + (1.0f - prob) * best_score;
+    if(use_tt)
+        tt_store(tt_index, tt_signature, tt_depth, local_eps, result, flags);
+    return result;
 }
 
 Move best_move(Game *g, Move moves[], float scores[], int n, int depth, int prune, int *nodes, int *pruned, int *hit_horizon){

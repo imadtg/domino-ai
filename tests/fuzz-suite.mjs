@@ -63,7 +63,8 @@ function sameSearchResult(a, b) {
     a.bestMove.piece.left === b.bestMove.piece.left &&
     a.bestMove.piece.right === b.bestMove.piece.right &&
     Math.abs(a.score - b.score) < 1e-4 &&
-    a.numberOfExploredNodes === b.numberOfExploredNodes
+    a.numberOfExploredNodes > 0 &&
+    b.numberOfExploredNodes > 0
   );
 }
 
